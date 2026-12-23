@@ -12,6 +12,7 @@ from .pipeline import (
     DEFAULT_PROVIDER,
     PROVIDERS,
     REPORT_DIR,
+    TESTSETS,
     load_testcases,
     make_generator,
     run_testcases,
@@ -24,6 +25,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--provider", choices=PROVIDERS, default=DEFAULT_PROVIDER)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL)
+    parser.add_argument("--testset", choices=TESTSETS, default="library")
     parser.add_argument("--tc", nargs="+", metavar="ID", help="일부 TC만 실행")
     parser.add_argument("--output", type=Path, default=REPORT_DIR)
     args = parser.parse_args(argv)
@@ -39,7 +41,7 @@ def print_result(result: TestCaseResult) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    testcases = load_testcases()
+    testcases = load_testcases(args.testset)
     if args.tc:
         unknown = set(args.tc) - {tc["id"] for tc in testcases}
         if unknown:
@@ -47,7 +49,7 @@ def main(argv: list[str] | None = None) -> None:
         testcases = [tc for tc in testcases if tc["id"] in args.tc]
 
     generator = make_generator(args.provider, args.model, args.ollama_url)
-    folder = run_testcases(testcases, generator, args.output, print_result)
+    folder = run_testcases(testcases, generator, args.testset, args.output, print_result)
 
     if generator.name == "mock":
         print("\n[Mock 모드] 미리 써 둔 코드의 결과이며 LLM 성능이 아닙니다.")

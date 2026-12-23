@@ -44,8 +44,8 @@ def test_failed_generation_is_not_reported_as_zero_false_alarms():
 
 
 def test_report_shows_each_outcome_and_labels_mock():
-    report = render_markdown(RESULTS, METRICS, "mock")
+    report = render_markdown(RESULTS, METRICS, "mock", "library")
     assert "LLM 성능 수치가 아닙니다" in report
     assert "| C | 제목 | PASS | 실행 오류 | 1 |" in report
     assert "| E | 제목 | 생성 실패 | 생성 실패 | 2 |" in report
-    assert "Mock" not in render_markdown(RESULTS, METRICS, "ollama:m")
+    assert "Mock" not in render_markdown(RESULTS, METRICS, "ollama:m", "library")

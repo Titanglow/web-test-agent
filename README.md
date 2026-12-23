@@ -7,7 +7,7 @@
 ## 무엇을
 
 - [x] 테스트 대상: 가짜 도서관 웹앱 (로그인, 검색, 대출). 정상 버전과 버그 5개를 심은 버전
-- [x] 자연어 TC 10개와 채점용 정답표
+- [x] 자연어 TC 10개, 검증용 TC 5개와 채점용 정답표
 - [x] LangGraph 에이전트: TC 읽기 → 코드 생성 → 코드 검사 → 실행 → 결과 정리
 - [x] 결과표와 리포트: 심은 버그 발견율, 정상 기능 오신고율, 코드 생성 성공률
 - [x] 실제 Ollama 모델로 첫 측정
@@ -70,6 +70,10 @@ v1에서 버그를 거의 못 잡은 이유는 생성된 코드에서 확인했�
 
 같은 TC에 맞춰 프롬프트를 더 고치면 수치만 좋아질 수 있어 여기서 멈추고 이 결과를 기준으로 삼았습니다.
 
+### 처음 보는 TC로 검증
+
+프롬프트 v2를 정한 뒤 새 TC 5개(`testcases/holdout.yaml`)를 만들었습니다. 버그를 잡아야 하는 TC가 3개, PASS가 정답인 TC가 2개입니다. 결과가 어떻게 나와도 프롬프트를 고치지 않고 그대로 적습니다. **아직 측정 전입니다.**
+
 ### 채점 기준 검증
 
 사람이 쓴 기준 코드를 실제 크로미움에서 실행해 TC와 정답표가 맞는지 확인했습니다.
@@ -125,7 +129,8 @@ playwright install chromium
 streamlit run dashboard.py       # 대시보드
 python -m agent                  # Mock 모드, LLM 없이 전체 흐름 실행
 python -m agent --tc TC-02 TC-04 # 일부 TC만 실행
-pytest                           # 전체 테스트 158개
+python -m agent --testset holdout # 검증용 새 TC 5개
+pytest                           # 전체 테스트 198개
 ```
 
 결과는 `reports/<시각>/`에 `report.md`, `results.json`, 생성된 코드로 저장됩니다.
@@ -155,6 +160,7 @@ library_app/   테스트 대상 웹앱. bugs.py가 심은 버그 목록
 dashboard.py   Streamlit 대시보드
 agent/         에이전트. graph.py가 전체 흐름, checker.py가 코드 검사, runner.py가 브라우저 실행
 testcases/     library.yaml = 에이전트에 넣는 TC, page_guide.md = LLM에 주는 화면 안내,
-               answer_key.yaml = 채점용 정답(LLM에 넣지 않음)
+               holdout.yaml = 프롬프트를 정한 뒤 만든 검증용 TC,
+               *_answer_key.yaml = 채점용 정답(LLM에 넣지 않음)
 tests/         앱, TC, 정답표, 에이전트를 검증하는 pytest
 ```

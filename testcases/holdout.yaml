@@ -1,0 +1,40 @@
+# 검증용 TC 5개. 프롬프트 v2를 정한 뒤에 만들었고, 이 결과를 보고 프롬프트를 고치지 않는다.
+# 형식과 시작 조건은 library.yaml과 같다. 정답은 holdout_answer_key.yaml에 있다.
+
+- id: TC-11
+  title: 비밀번호를 비우고 로그인 거부
+  precondition: 로그아웃 상태로 로그인 화면(/login)에 있다.
+  steps:
+    - 아이디에 reader2를 입력하고 비밀번호는 비워 둔다.
+    - 로그인 버튼을 누른다.
+  expected: '"아이디 또는 비밀번호가 올바르지 않습니다." 메시지가 표시된다.'
+
+- id: TC-12
+  title: 저자 이름 일부로 검색
+  precondition: reader2 / page5678로 로그인했다.
+  steps:
+    - 검색어에 "가람"을 입력하고 검색 버튼을 누른다.
+  expected: 결과에 "Python 첫걸음"과 "테스트 설계 노트" 2권이 표시된다.
+
+- id: TC-13
+  title: 다른 회원이 대출한 도서의 상태
+  precondition: reader1 / book1234로 로그인해 "별을 세는 밤"을 대출한 뒤 로그아웃했다.
+  steps:
+    - reader2 / page5678로 로그인한다.
+    - 도서 검색 화면에서 "별을 세는 밤"의 상태를 확인한다.
+  expected: '"별을 세는 밤"의 상태가 "대출 중"으로 표시된다.'
+
+- id: TC-14
+  title: 반납한 도서를 다시 대출할 수 있음
+  precondition: reader1 / book1234로 로그인했고 "테스트 설계 노트"를 대출했다.
+  steps:
+    - 내 대출 화면에서 "테스트 설계 노트"의 반납 버튼을 누른다.
+    - 도서 검색 화면으로 이동한다.
+  expected: '"테스트 설계 노트"의 상태가 "대출 가능"으로 표시된다.'
+
+- id: TC-15
+  title: 로그인하지 않고 내 대출 화면 열기
+  precondition: 로그아웃 상태다.
+  steps:
+    - 내 대출 화면(/loans) 주소로 바로 이동한다.
+  expected: '"로그인이 필요합니다." 메시지가 표시된다.'

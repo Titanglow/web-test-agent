@@ -5,6 +5,8 @@ TC와 정답표가 맞는지 확인하는 용도다. 에이전트가 만드는 �
 
 from playwright.sync_api import Page, expect
 
+from agent.generators import MOCK_CODE_DIR
+
 TIMEOUT_MS = 2000
 
 
@@ -105,6 +107,14 @@ def tc_10(page: Page, base_url: str) -> None:
     expect(page.get_by_test_id("loan-row")).to_have_count(0, timeout=TIMEOUT_MS)
 
 
+def _mock_run(tc_id: str):
+    namespace: dict = {}
+    exec((MOCK_CODE_DIR / f"{tc_id}.py").read_text(encoding="utf-8"), namespace)
+    return namespace["run"]
+
+
 REFERENCE = {
-    f"TC-{number:02d}": globals()[f"tc_{number:02d}"] for number in range(1, 11)
+    **{f"TC-{number:02d}": globals()[f"tc_{number:02d}"] for number in range(1, 11)},
+    # 검증용 TC는 사람이 쓴 Mock 코드를 기준 코드로 함께 쓴다.
+    **{f"TC-{number}": _mock_run(f"TC-{number}") for number in range(11, 16)},
 }

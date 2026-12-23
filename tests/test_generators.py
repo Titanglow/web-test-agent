@@ -13,7 +13,7 @@ from agent.generators import (
     list_ollama_models,
 )
 from agent.models import Outcome, RunResult, TestCase
-from agent.pipeline import TESTCASE_DIR, load_testcases
+from agent.pipeline import TESTCASE_DIR, TESTSETS, load_testcases
 from agent.prompts import RULES, explanation_prompt, generation_prompt
 
 TC = TestCase("TC-X", "제목", "사전", ("첫 단계",), '"결과"가 보인다.')
@@ -109,6 +109,6 @@ def test_prompt_material_does_not_leak_answers():
     guide = (TESTCASE_DIR / "page_guide.md").read_text(encoding="utf-8")
     shared = guide + RULES
     assert "BUG" not in shared
-    for tc in load_testcases():
+    for tc in [tc for testset in TESTSETS for tc in load_testcases(testset)]:
         for expected in re.findall(r'"([^"]+)"', tc["expected"]):
             assert expected not in shared

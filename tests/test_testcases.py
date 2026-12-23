@@ -1,19 +1,18 @@
-"""TC 10개와 정답표가 실제 앱 동작과 맞는지 브라우저로 확인한다."""
-
-from pathlib import Path
+"""TC와 정답표가 실제 앱 동작과 맞는지 브라우저로 확인한다."""
 
 import pytest
-import yaml
 
+from agent.pipeline import TESTCASE_DIR, TESTSETS, load_answer_key, load_testcases
 from library_app import ALL_BUGS, Bug
 from library_app.server import running_app
 
 from reference_scripts import REFERENCE
 
-TESTCASE_DIR = Path(__file__).parent.parent / "testcases"
-TESTCASES = yaml.safe_load((TESTCASE_DIR / "library.yaml").read_text(encoding="utf-8"))
-ANSWER_KEY = yaml.safe_load((TESTCASE_DIR / "answer_key.yaml").read_text(encoding="utf-8"))
-CAUGHT_BY = {Bug(row["bug"]): row["caught_by"] for row in ANSWER_KEY}
+TESTCASES = {testset: load_testcases(testset) for testset in TESTSETS}
+ANSWER_KEYS = {testset: load_answer_key(testset) for testset in TESTSETS}
+BUG_TESTCASES = {
+    (Bug(bug), tc_id) for key in ANSWER_KEYS.values() for bug, tc_id in key.items()
+}
 
 APP_VERSIONS = {
     "normal": frozenset(),
@@ -23,19 +22,27 @@ APP_VERSIONS = {
 
 
 def test_testcase_format():
-    assert [tc["id"] for tc in TESTCASES] == list(REFERENCE)
-    for tc in TESTCASES:
+    testcases = [tc for testset in TESTSETS for tc in TESTCASES[testset]]
+    assert [tc["id"] for tc in testcases] == list(REFERENCE)
+    for tc in testcases:
         assert set(tc) == {"id", "title", "precondition", "steps", "expected"}
         assert tc["steps"] and tc["expected"]
 
 
-def test_answer_key_covers_every_bug_once():
-    assert set(CAUGHT_BY) == ALL_BUGS
-    assert len(set(CAUGHT_BY.values())) == len(ALL_BUGS)
+def test_library_answer_key_covers_every_bug():
+    assert set(ANSWER_KEYS["library"]) == ALL_BUGS
 
 
-def test_testcases_do_not_leak_bugs():
-    text = (TESTCASE_DIR / "library.yaml").read_text(encoding="utf-8")
+@pytest.mark.parametrize("testset", TESTSETS)
+def test_answer_key_uses_its_own_testcases_once(testset):
+    caught_by = list(ANSWER_KEYS[testset].values())
+    assert len(set(caught_by)) == len(caught_by)
+    assert set(caught_by) <= {tc["id"] for tc in TESTCASES[testset]}
+
+
+@pytest.mark.parametrize("testset", TESTSETS)
+def test_testcases_do_not_leak_bugs(testset):
+    text = (TESTCASE_DIR / f"{testset}.yaml").read_text(encoding="utf-8")
     assert "BUG-" not in text
 
 
@@ -43,7 +50,7 @@ def test_testcases_do_not_leak_bugs():
 @pytest.mark.parametrize("version", APP_VERSIONS)
 def test_only_the_matching_testcase_fails(page, version, tc_id):
     bugs = APP_VERSIONS[version]
-    should_fail = tc_id in {CAUGHT_BY[bug] for bug in bugs}
+    should_fail = any((bug, tc_id) in BUG_TESTCASES for bug in bugs)
 
     with running_app(bugs) as base_url:
         if should_fail:

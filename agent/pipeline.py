@@ -22,6 +22,8 @@ ROOT = Path(__file__).parent.parent
 TESTCASE_DIR = ROOT / "testcases"
 REPORT_DIR = ROOT / "reports"
 
+# holdout은 프롬프트를 고칠 때 보지 않은 검증용 TC다. 두 묶음은 섞어서 채점하지 않는다.
+TESTSETS = ("library", "holdout")
 PROVIDERS = ("mock", "ollama")
 DEFAULT_PROVIDER = os.environ.get("AGENT_PROVIDER", "mock")
 DEFAULT_MODEL = os.environ.get("AGENT_MODEL", "qwen2.5-coder:3b")
@@ -32,8 +34,13 @@ def _load_yaml(name: str) -> list[dict]:
     return yaml.safe_load((TESTCASE_DIR / name).read_text(encoding="utf-8"))
 
 
-def load_testcases() -> list[dict]:
-    return _load_yaml("library.yaml")
+def load_testcases(testset: str = "library") -> list[dict]:
+    return _load_yaml(f"{testset}.yaml")
+
+
+def load_answer_key(testset: str = "library") -> dict[str, str]:
+    """버그 ID -> 그 버그를 잡아야 하는 TC ID"""
+    return {row["bug"]: row["caught_by"] for row in _load_yaml(f"{testset}_answer_key.yaml")}
 
 
 def make_generator(provider: str, model: str, ollama_url: str) -> Generator:
@@ -48,6 +55,7 @@ def make_generator(provider: str, model: str, ollama_url: str) -> Generator:
 def run_testcases(
     testcases: list[dict],
     generator: Generator,
+    testset: str = "library",
     output: Path = REPORT_DIR,
     on_result: Callable[[TestCaseResult], None] = lambda result: None,
 ) -> Path:
@@ -64,9 +72,7 @@ def run_testcases(
     # 정답표는 채점에만 쓴다. 생성기에는 넘기지 않는다.
     selected = {tc["id"] for tc in testcases}
     caught_by = {
-        row["bug"]: row["caught_by"]
-        for row in _load_yaml("answer_key.yaml")
-        if row["caught_by"] in selected
+        bug: tc_id for bug, tc_id in load_answer_key(testset).items() if tc_id in selected
     }
     folder = output / created_at.strftime("%Y%m%d-%H%M%S-%f")
     save_report(
@@ -74,6 +80,7 @@ def run_testcases(
         results,
         compute_metrics(results, caught_by),
         generator.name,
+        testset,
         created_at,
         time.monotonic() - started,
     )
