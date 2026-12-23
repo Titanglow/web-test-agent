@@ -1,0 +1,84 @@
+"""결과를 Markdown과 JSON으로 저장한다."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from .metrics import BUGGY, NORMAL, Metrics
+from .models import TestCaseResult
+
+MOCK_NOTICE = (
+    "> **Mock 모드 결과입니다.** 사람이 미리 써 둔 코드를 실행했으므로 LLM 성능 수치가 아닙니다."
+)
+
+
+def render_markdown(results: list[TestCaseResult], metrics: Metrics, generator_name: str) -> str:
+    lines = ["# 웹 테스트 에이전트 결과", "", f"코드 생성: `{generator_name}`", ""]
+    if generator_name == "mock":
+        lines += [MOCK_NOTICE, ""]
+    lines += [
+        "## 결과표",
+        "",
+        "| 지표 | 값 |",
+        "|---|---|",
+        f"| 심은 버그 발견율 | {metrics.bug_detection} |",
+        f"| 정상 기능 오신고율 | {metrics.false_alarm} |",
+        f"| 코드 생성 성공률 | {metrics.generation_success} |",
+        f"| 첫 시도 생성 성공률 | {metrics.first_try_success} |",
+        f"| 실행 오류 | {metrics.execution_errors} |",
+        "",
+        "## TC별 결과",
+        "",
+        f"| TC | 제목 | {NORMAL} | {BUGGY} | 생성 시도 |",
+        "|---|---|---|---|---|",
+    ]
+    for result in results:
+        tc = result.testcase
+        lines.append(
+            f"| {tc.id} | {tc.title} | {result.runs[NORMAL].outcome.value} "
+            f"| {result.runs[BUGGY].outcome.value} | {result.attempts} |"
+        )
+
+    details = []
+    for result in results:
+        for version, run in result.runs.items():
+            if run.detail:
+                details += [
+                    f"### {result.testcase.id} · {version} · {run.outcome.value}",
+                    "",
+                    f"기대결과: {result.testcase.expected}",
+                    "",
+                    "````text",
+                    run.detail.strip(),
+                    "````",
+                    "",
+                ]
+                if run.explanation:
+                    details += [f"원인 설명(LLM, 참고용): {run.explanation}", ""]
+    if details:
+        lines += ["", "## PASS가 아닌 결과", "", *details]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def save_report(
+    folder: Path, results: list[TestCaseResult], metrics: Metrics, generator_name: str
+) -> Path:
+    code_folder = folder / "generated"
+    code_folder.mkdir(parents=True)
+    for result in results:
+        if result.code:
+            (code_folder / f"{result.testcase.id}.py").write_text(result.code, encoding="utf-8")
+
+    data = {
+        "generator": generator_name,
+        "metrics": asdict(metrics),
+        "results": [asdict(result) for result in results],
+    }
+    (folder / "results.json").write_text(
+        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    report_path = folder / "report.md"
+    report_path.write_text(render_markdown(results, metrics, generator_name), encoding="utf-8")
+    return report_path
