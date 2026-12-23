@@ -117,10 +117,26 @@ v1에서 버그를 거의 못 잡은 이유는 생성된 코드에서 확인했�
 
 ## 동작 방식
 
-```
-TC 읽기 → 코드 생성 → 코드 검사 → 실행 → 결과 정리
-              ↑            │
-              └─ 실패 시 1회 ─┘
+TC 하나마다 아래 흐름을 돌고, 끝나면 정답표와 비교해 결과표를 만듭니다.
+
+```mermaid
+flowchart TD
+    IN["대시보드 버튼 또는 python -m agent<br/>둘 다 pipeline.run_testcases 호출"] --> RD
+    subgraph PER["TC 하나마다 (graph.py, LangGraph)"]
+        RD["read<br/>TC 읽기, 빠진 항목 검사"] --> GEN["generate<br/>Mock 코드 또는 Ollama 로 run(page, base_url) 생성"]
+        GEN -->|호출 실패| SUM
+        GEN --> CHK{"check<br/>AST 검사: assert · 기대결과 문구<br/>허용 문법 · 주소"}
+        CHK -->|"문제 있음, 첫 시도<br/>문제 목록 + 이전 코드 전달"| GEN
+        CHK -->|"두 번째도 문제<br/>생성 실패, 실행 안 함"| SUM
+        CHK -->|통과| EX["execute<br/>정상 버전 + 버그 5개 버전에서 실행<br/>매번 새 앱, 60초 제한, 외부 접속 차단"]
+        EX --> SUM["summarize<br/>PASS · FAIL · 실행 오류 · 생성 실패<br/>원인 설명은 참고용"]
+    end
+    SUM --> MET["metrics<br/>정답표와 비교: 버그 발견율 · 오신고율 · 생성 성공률"]
+    MET --> REP["report<br/>reports/시각/ 에 report.md · results.json · 생성 코드"]
+    REP --> UI["대시보드에서 결과표 보기"]
+    LLM["Ollama<br/>qwen2.5-coder:14b · gemma4:12b"]
+    GEN -.-> LLM
+    AK["정답표<br/>library_answer_key.yaml 등"] -.-> MET
 ```
 
 - **PASS/FAIL은 실행 결과로만 정합니다.** LLM은 코드 작성과 실패 원인 설명만 맡고, 설명은 결과를 바꾸지 못합니다.
