@@ -140,6 +140,8 @@ def show_comparison(runs: dict[str, dict]) -> None:
             {
                 "실행 시각": run["created_at"].replace("T", " "),
                 "코드 생성": run["generator"],
+                # 버전을 저장하기 전의 LLM 결과는 모두 첫 프롬프트로 만든 것이다.
+                "프롬프트": "-" if run["generator"] == "mock" else f"v{run.get('prompt_version', 1)}",
                 "TC 수": len(run["results"]),
                 **{label: format_ratio(run["metrics"][key]) for key, label in METRIC_LABELS.items()},
                 "걸린 시간(초)": run["elapsed_sec"],

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .metrics import BUGGY, NORMAL, Metrics, Ratio
 from .models import TestCaseResult
+from .prompts import PROMPT_VERSION
 
 MOCK_NOTICE = (
     "> **Mock 모드 결과입니다.** 사람이 미리 써 둔 코드를 실행했으므로 LLM 성능 수치가 아닙니다."
@@ -79,6 +80,7 @@ def save_report(
 
     data = {
         "generator": generator_name,
+        "prompt_version": None if generator_name == "mock" else PROMPT_VERSION,
         "created_at": created_at.isoformat(timespec="seconds"),
         "elapsed_sec": round(elapsed_sec, 1),
         "metrics": asdict(metrics),

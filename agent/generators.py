@@ -57,7 +57,7 @@ class OllamaGenerator:
         return extract_code(reply)
 
     def explain(self, tc: TestCase, code: str, result: RunResult) -> str:
-        return self._chat(explanation_prompt(tc, code, result)).strip()
+        return self._chat(explanation_prompt(tc, self._page_guide, code, result)).strip()
 
     def _chat(self, prompt: str) -> str:
         body = {

@@ -1,7 +1,7 @@
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 
 import pytest
 
@@ -12,8 +12,9 @@ from agent.generators import (
     extract_code,
     list_ollama_models,
 )
-from agent.models import TestCase
-from agent.prompts import generation_prompt
+from agent.models import Outcome, RunResult, TestCase
+from agent.pipeline import TESTCASE_DIR, load_testcases
+from agent.prompts import RULES, explanation_prompt, generation_prompt
 
 TC = TestCase("TC-X", "제목", "사전", ("첫 단계",), '"결과"가 보인다.')
 
@@ -98,6 +99,16 @@ def test_retry_prompt_has_previous_code_and_problems():
     assert "old_code()" in prompt and "assert가 없다" in prompt
 
 
-def test_prompt_material_does_not_leak_bugs():
-    guide = Path(__file__).parent.parent / "testcases" / "page_guide.md"
-    assert "BUG" not in guide.read_text(encoding="utf-8")
+def test_explanation_prompt_has_the_error_and_the_page_guide():
+    prompt = explanation_prompt(TC, "안내문", "some_code()", RunResult(Outcome.FAIL, "오류문"))
+    assert all(text in prompt for text in ("안내문", "some_code()", "오류문", "FAIL"))
+
+
+def test_prompt_material_does_not_leak_answers():
+    """공통 자료에 버그 정보나 TC의 기대 문구가 있으면 측정이 무의미해진다."""
+    guide = (TESTCASE_DIR / "page_guide.md").read_text(encoding="utf-8")
+    shared = guide + RULES
+    assert "BUG" not in shared
+    for tc in load_testcases():
+        for expected in re.findall(r'"([^"]+)"', tc["expected"]):
+            assert expected not in shared

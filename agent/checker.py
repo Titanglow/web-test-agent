@@ -10,6 +10,8 @@ from __future__ import annotations
 import ast
 import re
 
+from playwright.sync_api import LocatorAssertions, PageAssertions
+
 from .models import TestCase
 
 ALLOWED_IMPORTS = {"re": None, "playwright.sync_api": {"Page", "expect"}}
@@ -28,7 +30,12 @@ ALLOWED_ATTRIBUTES = set(
     # re
     "compile escape search match fullmatch IGNORECASE".split()
 )
-ASSERTION_METHOD = re.compile(r"(not_)?to_(be|have|contain|match)_\w+")
+ASSERTION_METHODS = {
+    name
+    for assertions in (LocatorAssertions, PageAssertions)
+    for name in dir(assertions)
+    if name.startswith(("to_", "not_to_"))
+}
 FORBIDDEN_NODES = {
     ast.Try: "try",
     ast.TryStar: "try",
@@ -114,8 +121,16 @@ def _check_safety(tree: ast.Module, run: ast.FunctionDef) -> list[str]:
         elif isinstance(node, ast.Name) and node.id not in known and node.id != "None":
             problems.append(f"허용하지 않거나 정의되지 않은 이름: {node.id}")
         elif isinstance(node, ast.Attribute):
-            if node.attr not in ALLOWED_ATTRIBUTES and not ASSERTION_METHOD.fullmatch(node.attr):
-                problems.append(f"허용하지 않는 속성 또는 메서드: {node.attr}")
+            if node.attr.startswith(("to_", "not_to_")) and node.attr not in ASSERTION_METHODS:
+                problems.append(
+                    f"Playwright에 없는 확인 메서드: {node.attr}. to_be_visible, to_have_text, "
+                    "to_contain_text, to_have_count, to_have_url 중에서 쓴다."
+                )
+            elif node.attr not in ALLOWED_ATTRIBUTES | ASSERTION_METHODS:
+                problems.append(
+                    f"허용하지 않는 속성 또는 메서드: {node.attr}. "
+                    "요소는 get_by_role, get_by_test_id, filter로 찾는다."
+                )
             if node.attr == "goto" and not _is_called_with_base_url(run, node):
                 problems.append("page.goto()의 주소는 base_url로 시작해야 한다.")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -157,7 +172,8 @@ def _check_assertions(run: ast.FunctionDef, tc: TestCase) -> list[str]:
     # 기대결과에 큰따옴표로 적힌 문구가 assert 어딘가에 쓰였는지 본다.
     expected_texts = re.findall(r'"([^"]+)"', tc.expected)
     return [
-        f'기대결과의 "{expected}"를 확인하는 assert가 없다.'
+        f'기대결과의 "{expected}" 문구를 확인하는 assert가 없다. 문구를 to_have_text에 쓰거나 '
+        f'filter(has_text="{expected}")로 찾은 요소를 expect로 확인한다.'
         for expected in expected_texts
         if not any(expected in text for text in checked_texts)
     ]
@@ -217,7 +233,7 @@ def _is_expect_call(node: ast.expr) -> bool:
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and ASSERTION_METHOD.fullmatch(node.func.attr) is not None
+        and node.func.attr in ASSERTION_METHODS
         and isinstance(node.func.value, ast.Call)
         and isinstance(node.func.value.func, ast.Name)
         and node.func.value.func.id == "expect"
