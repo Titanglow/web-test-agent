@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 
-from .metrics import BUGGY, NORMAL, Metrics
+from .metrics import BUGGY, NORMAL, Metrics, Ratio
 from .models import TestCaseResult
 
 MOCK_NOTICE = (
@@ -63,8 +64,13 @@ def render_markdown(results: list[TestCaseResult], metrics: Metrics, generator_n
 
 
 def save_report(
-    folder: Path, results: list[TestCaseResult], metrics: Metrics, generator_name: str
-) -> Path:
+    folder: Path,
+    results: list[TestCaseResult],
+    metrics: Metrics,
+    generator_name: str,
+    created_at: datetime,
+    elapsed_sec: float,
+) -> None:
     code_folder = folder / "generated"
     code_folder.mkdir(parents=True)
     for result in results:
@@ -73,12 +79,36 @@ def save_report(
 
     data = {
         "generator": generator_name,
+        "created_at": created_at.isoformat(timespec="seconds"),
+        "elapsed_sec": round(elapsed_sec, 1),
         "metrics": asdict(metrics),
         "results": [asdict(result) for result in results],
     }
     (folder / "results.json").write_text(
         json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    report_path = folder / "report.md"
-    report_path.write_text(render_markdown(results, metrics, generator_name), encoding="utf-8")
-    return report_path
+    (folder / "report.md").write_text(
+        render_markdown(results, metrics, generator_name), encoding="utf-8"
+    )
+
+
+def load_run(folder: Path) -> dict:
+    return json.loads((folder / "results.json").read_text(encoding="utf-8"))
+
+
+def load_runs(output: Path) -> dict[str, dict]:
+    """저장된 실행을 최신순으로 읽는다. 폴더 이름 -> 결과. 읽을 수 없는 폴더는 건너뛴다."""
+    runs = {}
+    folders = sorted(output.iterdir(), reverse=True) if output.is_dir() else []
+    for folder in folders:
+        try:
+            run = load_run(folder)
+        except (OSError, ValueError):
+            continue
+        if {"generator", "created_at", "elapsed_sec", "metrics", "results"} <= run.keys():
+            runs[folder.name] = run
+    return runs
+
+
+def format_ratio(ratio: dict) -> str:
+    return str(Ratio(**ratio))

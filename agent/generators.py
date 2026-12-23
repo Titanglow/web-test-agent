@@ -87,6 +87,16 @@ class OllamaGenerator:
         return content
 
 
+def list_ollama_models(url: str, timeout: float = 3) -> list[str]:
+    """설치된 모델 이름을 돌려준다. Ollama가 꺼져 있으면 GenerationError를 낸다."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"{url.rstrip('/')}/api/tags", timeout=timeout) as response:
+            return sorted(model["name"] for model in json.load(response)["models"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise GenerationError(f"Ollama에 연결하지 못했습니다: {error}") from error
+
+
 def extract_code(reply: str) -> str:
     """답변에서 첫 코드 블록을 꺼낸다. 블록이 없으면 답변 전체를 코드로 본다."""
     match = re.search(r"```(?:python|py)?[ \t]*\r?\n(.*?)```", reply, re.DOTALL | re.IGNORECASE)

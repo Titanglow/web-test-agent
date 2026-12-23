@@ -11,7 +11,11 @@
 - [x] LangGraph 에이전트: TC 읽기 → 코드 생성 → 코드 검사 → 실행 → 결과 정리
 - [x] 결과표와 리포트: 심은 버그 발견율, 정상 기능 오신고율, 코드 생성 성공률
 - [ ] 실제 Ollama 모델로 측정하고 모델끼리 비교
-- [ ] Streamlit 화면
+- [x] Streamlit 대시보드: 버튼으로 실행하고 결과와 지난 실행을 비교
+
+![대시보드의 실행 결과 화면](docs/images/dashboard.png)
+
+테스트 대상인 도서관 웹앱:
 
 ![도서관 웹앱의 도서 검색 화면](docs/images/library-app.png)
 
@@ -32,7 +36,7 @@ LLM이 만든 테스트는 그럴듯해 보여도 실제로 버그를 잡는지 
 **Mock 수치는 LLM 성능이 아닙니다.** 사람이 미리 써 둔 코드를 실행한 값이라, 파이프라인이 끝까지 맞게 동작한다는 뜻만 있습니다.
 
 - 발견율: 정상 버전에서 PASS이고 버그 버전에서 FAIL인 경우만 발견으로 셉니다. 실행 오류는 발견이 아닙니다.
-- 오신고율: PASS가 정답인 실행 15건(정상 버전 10건, 버그 버전 5건) 중 FAIL로 나온 비율입니다.
+- 오신고율: PASS가 정답인 실행 15건(정상 버전 10건, 버그 버전 5건) 중 FAIL로 나온 비율입니다. 생성 실패나 실행 오류로 판정이 나지 않은 실행은 분모에서 뺍니다.
 - 생성 성공률: 재생성 1회를 포함해 코드 검사를 통과한 TC의 비율입니다.
 
 ### 채점 기준 검증
@@ -73,13 +77,24 @@ TC 읽기 → 코드 생성 → 코드 검사 → 실행 → 결과 정리
 
 Python 3.10 이상이 필요합니다.
 
+### 대시보드 (Windows)
+
+저장소를 내려받아 `start_dashboard.bat`을 더블클릭합니다. 처음에는 필요한 패키지(폴더 안 `.venv`)와 Playwright용 크로미움을 설치하고, 이후에는 바로 브라우저에 대시보드가 열립니다.
+
+1. 왼쪽에서 모드를 고릅니다. Ollama를 고르면 설치된 모델이 목록에 나옵니다.
+2. **테스트 실행**을 누릅니다.
+3. 결과표, TC별 생성 코드와 실패 원인을 확인하고 **지난 실행 비교** 탭에서 모델끼리 비교합니다.
+
+### 명령줄
+
 ```bash
 pip install -r requirements.txt
 playwright install chromium
 
+streamlit run dashboard.py       # 대시보드
 python -m agent                  # Mock 모드, LLM 없이 전체 흐름 실행
 python -m agent --tc TC-02 TC-04 # 일부 TC만 실행
-pytest                           # 전체 테스트 145개
+pytest                           # 전체 테스트 153개
 ```
 
 결과는 `reports/<시각>/`에 `report.md`, `results.json`, 생성된 코드로 저장됩니다.
@@ -106,6 +121,7 @@ python -m library_app --buggy    # 버그 5개 버전
 
 ```
 library_app/   테스트 대상 웹앱. bugs.py가 심은 버그 목록
+dashboard.py   Streamlit 대시보드
 agent/         에이전트. graph.py가 전체 흐름, checker.py가 코드 검사, runner.py가 브라우저 실행
 testcases/     library.yaml = 에이전트에 넣는 TC, page_guide.md = LLM에 주는 화면 안내,
                answer_key.yaml = 채점용 정답(LLM에 넣지 않음)

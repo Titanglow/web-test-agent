@@ -43,17 +43,18 @@ def compute_metrics(results: list[TestCaseResult], caught_by: dict[str, str]) ->
         for tc_id in caught_by.values()
     )
     bug_testcases = set(caught_by.values())
+    # 판정이 나지 않은 실행을 분모에 넣으면 전부 실패한 모델의 오신고율이 0%로 보인다.
     should_pass = [
         outcome
         for (tc_id, version), outcome in outcomes.items()
-        if version == NORMAL or tc_id not in bug_testcases
+        if (version == NORMAL or tc_id not in bug_testcases)
+        and outcome in (Outcome.PASS, Outcome.FAIL)
     ]
+    executed = [o for o in outcomes.values() if o is not Outcome.GENERATION_FAILED]
     return Metrics(
         bug_detection=Ratio(detected, len(caught_by)),
         false_alarm=Ratio(should_pass.count(Outcome.FAIL), len(should_pass)),
         generation_success=Ratio(sum(r.generated for r in results), len(results)),
         first_try_success=Ratio(sum(r.generated and r.attempts == 1 for r in results), len(results)),
-        execution_errors=Ratio(
-            list(outcomes.values()).count(Outcome.EXECUTION_ERROR), len(outcomes)
-        ),
+        execution_errors=Ratio(executed.count(Outcome.EXECUTION_ERROR), len(executed)),
     )

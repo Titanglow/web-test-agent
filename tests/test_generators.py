@@ -5,7 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from agent.generators import GenerationError, MockGenerator, OllamaGenerator, extract_code
+from agent.generators import (
+    GenerationError,
+    MockGenerator,
+    OllamaGenerator,
+    extract_code,
+    list_ollama_models,
+)
 from agent.models import TestCase
 from agent.prompts import generation_prompt
 
@@ -20,6 +26,13 @@ def ollama():
         def do_POST(self):
             length = int(self.headers["Content-Length"])
             self.server.requests.append((self.path, json.loads(self.rfile.read(length))))
+            status, body = self.server.reply
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self):
+            self.server.requests.append((self.path, None))
             status, body = self.server.reply
             self.send_response(status)
             self.end_headers()
@@ -58,6 +71,17 @@ def test_ollama_problems_are_generation_errors(ollama, reply):
 def test_ollama_not_running():
     with pytest.raises(GenerationError):
         OllamaGenerator("m", "http://127.0.0.1:1", "").generate(TC, "", [])
+
+
+def test_list_ollama_models(ollama):
+    ollama.reply = 200, {"models": [{"name": "b:3b"}, {"name": "a:14b"}]}
+    assert list_ollama_models(ollama.url) == ["a:14b", "b:3b"]
+    assert ollama.requests == [("/api/tags", None)]
+
+
+def test_list_ollama_models_when_not_running():
+    with pytest.raises(GenerationError):
+        list_ollama_models("http://127.0.0.1:1")
 
 
 def test_mock_without_code():
