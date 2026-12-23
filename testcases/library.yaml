@@ -1,0 +1,78 @@
+# 도서관 웹앱 테스트케이스 10개.
+# 에이전트(LLM)에 그대로 들어가는 입력이다. 버그 정보는 여기 적지 않는다(answer_key.yaml 참고).
+# 각 TC는 대출 내역이 없는 새 앱에서 시작한다.
+
+- id: TC-01
+  title: 올바른 계정으로 로그인
+  precondition: 로그아웃 상태로 로그인 화면(/login)에 있다.
+  steps:
+    - 아이디에 reader1, 비밀번호에 book1234를 입력한다.
+    - 로그인 버튼을 누른다.
+  expected: 도서 검색 화면으로 이동하고 화면 위쪽에 "김독서님"이 표시된다.
+
+- id: TC-02
+  title: 틀린 비밀번호로 로그인 거부
+  precondition: 로그아웃 상태로 로그인 화면(/login)에 있다.
+  steps:
+    - 아이디에 reader1, 비밀번호에 wrong0000을 입력한다.
+    - 로그인 버튼을 누른다.
+  expected: '"아이디 또는 비밀번호가 올바르지 않습니다." 메시지가 표시된다.'
+
+- id: TC-03
+  title: 제목 일부로 검색
+  precondition: reader1 / book1234로 로그인했다.
+  steps:
+    - 검색어에 "정원"을 입력하고 검색 버튼을 누른다.
+  expected: 결과에 "작은 정원의 사계절" 1권만 표시된다.
+
+- id: TC-04
+  title: 저자 이름으로 검색
+  precondition: reader1 / book1234로 로그인했다.
+  steps:
+    - 검색어에 "윤서리"를 입력하고 검색 버튼을 누른다.
+  expected: 결과에 "별을 세는 밤"과 "작은 정원의 사계절" 2권이 표시된다.
+
+- id: TC-05
+  title: 대소문자를 구분하지 않는 검색
+  precondition: reader1 / book1234로 로그인했다.
+  steps:
+    - 검색어에 소문자로 "python"을 입력하고 검색 버튼을 누른다.
+  expected: 결과에 "Python 첫걸음"과 "Python 자동화 레시피" 2권이 표시된다.
+
+- id: TC-06
+  title: 결과가 없는 검색
+  precondition: reader1 / book1234로 로그인했다.
+  steps:
+    - 검색어에 "없는책이름"을 입력하고 검색 버튼을 누른다.
+  expected: '"검색 결과가 없습니다." 문구가 표시된다.'
+
+- id: TC-07
+  title: 대출한 도서가 내 대출에 표시
+  precondition: reader1 / book1234로 로그인했다.
+  steps:
+    - 도서 목록에서 "별을 세는 밤"의 대출 버튼을 누른다.
+    - 내 대출 화면으로 이동한다.
+  expected: 내 대출 목록에 "별을 세는 밤"이 표시된다.
+
+- id: TC-08
+  title: 대출한 도서의 상태 변경
+  precondition: reader1 / book1234로 로그인했다.
+  steps:
+    - 도서 목록에서 "테스트 설계 노트"의 대출 버튼을 누른다.
+    - 도서 검색 화면에서 "테스트 설계 노트"의 상태를 확인한다.
+  expected: '"테스트 설계 노트"의 상태가 "대출 중"으로 표시된다.'
+
+- id: TC-09
+  title: 최대 대출 권수 초과 거부
+  precondition: reader1 / book1234로 로그인했다.
+  steps:
+    - '"Python 첫걸음", "테스트 설계 노트", "별을 세는 밤"을 차례로 대출한다.'
+    - 네 번째로 "바다 건너 도서관"의 대출 버튼을 누른다.
+  expected: '"대출은 최대 3권까지 가능합니다." 메시지가 표시된다.'
+
+- id: TC-10
+  title: 도서 반납
+  precondition: reader1 / book1234로 로그인했고 "바다 건너 도서관"을 대출했다.
+  steps:
+    - 내 대출 화면에서 "바다 건너 도서관"의 반납 버튼을 누른다.
+  expected: 내 대출 목록에서 "바다 건너 도서관"이 사라지고 "대출한 도서가 없습니다."가 표시된다.

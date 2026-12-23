@@ -1,0 +1,22 @@
+# 심은 버그와 그 버그를 잡아야 하는 TC. 결과표 채점에만 쓰고 LLM에는 절대 넣지 않는다.
+# 여기 없는 TC(01, 03, 06, 07, 10)는 버그 버전에서도 PASS가 정답이다.
+
+- bug: BUG-01
+  description: 아이디만 맞으면 틀린 비밀번호로도 로그인된다.
+  caught_by: TC-02
+
+- bug: BUG-02
+  description: 저자 이름으로 검색되지 않는다.
+  caught_by: TC-04
+
+- bug: BUG-03
+  description: 검색이 영문 대소문자를 구분한다.
+  caught_by: TC-05
+
+- bug: BUG-04
+  description: 최대 3권 대출 제한이 동작하지 않는다.
+  caught_by: TC-09
+
+- bug: BUG-05
+  description: 대출해도 도서 상태가 "대출 가능"으로 남는다.
+  caught_by: TC-08

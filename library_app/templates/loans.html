@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}내 대출{% endblock %}
+{% block content %}
+<h1>내 대출</h1>
+<p data-testid="loan-count">{{ mine|length }} / {{ limit }}권</p>
+{% if mine %}
+<table>
+  <thead><tr><th>제목</th><th>저자</th><th>반납</th></tr></thead>
+  <tbody>
+    {% for book in mine %}
+    <tr data-testid="loan-row">
+      <td>{{ book.title }}</td>
+      <td>{{ book.author }}</td>
+      <td>
+        <form class="inline" method="post" action="{{ url_for('return_book', book_id=book.book_id) }}">
+          <button type="submit">반납</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>대출한 도서가 없습니다.</p>
+{% endif %}
+{% endblock %}
