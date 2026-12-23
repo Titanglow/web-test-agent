@@ -130,7 +130,7 @@ streamlit run dashboard.py       # 대시보드
 python -m agent                  # Mock 모드, LLM 없이 전체 흐름 실행
 python -m agent --tc TC-02 TC-04 # 일부 TC만 실행
 python -m agent --testset holdout # 검증용 새 TC 5개
-pytest                           # 전체 테스트 198개
+pytest                           # 전체 테스트 200개
 ```
 
 결과는 `reports/<시각>/`에 `report.md`, `results.json`, 생성된 코드로 저장됩니다.

@@ -46,7 +46,8 @@ class OllamaGenerator:
     def __init__(self, model: str, url: str, page_guide: str, timeout: float = 300):
         self.name = f"ollama:{model}"
         self._model = model
-        self._endpoint = f"{url.rstrip('/')}/api/chat"
+        self._url = url.rstrip("/")
+        self._can_think: bool | None = None  # 처음 호출할 때 확인한다.
         self._page_guide = page_guide
         self._timeout = timeout
         # 회사 프록시 설정이 로컬 Ollama 호출을 가로채지 않게 한다.
@@ -69,22 +70,41 @@ class OllamaGenerator:
             ],
             "options": {"temperature": 0, "seed": 0, "num_ctx": 8192},
         }
+        if self._can_think is None:
+            capabilities = self._post("/api/show", {"model": self._model}).get("capabilities")
+            self._can_think = "thinking" in (capabilities or [])
+        if self._can_think:
+            # 생각이 길어지면 num_ctx를 다 써서 답이 비어 버린다. 다른 모델과 조건도 맞춘다.
+            body["think"] = False
+
+        reply = self._post("/api/chat", body)
+        message = reply.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            reason = reply.get("done_reason", "알 수 없음")
+            thinking = len(message.get("thinking") or "") if isinstance(message, dict) else 0
+            raise GenerationError(
+                f"Ollama가 빈 답을 보냈습니다. (종료 이유: {reason}, 생각한 글자 수: {thinking})"
+            )
+        return content
+
+    def _post(self, path: str, body: dict) -> dict:
         request = urllib.request.Request(
-            self._endpoint,
+            f"{self._url}{path}",
             data=json.dumps(body).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
-                content = json.load(response)["message"]["content"]
+                reply = json.load(response)
         except urllib.error.HTTPError as error:
             message = error.read().decode("utf-8", "replace")[:300]
             raise GenerationError(f"Ollama 오류 {error.code}: {message}") from error
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError) as error:
             raise GenerationError(f"Ollama 호출 실패: {error}") from error
-        if not isinstance(content, str) or not content.strip():
-            raise GenerationError("Ollama가 빈 답을 보냈습니다.")
-        return content
+        if not isinstance(reply, dict):
+            raise GenerationError("Ollama가 알 수 없는 형식으로 답했습니다.")
+        return reply
 
 
 def list_ollama_models(url: str, timeout: float = 3) -> list[str]:

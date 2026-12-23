@@ -28,6 +28,8 @@ def ollama():
             length = int(self.headers["Content-Length"])
             self.server.requests.append((self.path, json.loads(self.rfile.read(length))))
             status, body = self.server.reply
+            if self.path == "/api/show" and status == 200:
+                body = {"capabilities": self.server.capabilities}
             self.send_response(status)
             self.end_headers()
             self.wfile.write(json.dumps(body).encode())
@@ -44,6 +46,7 @@ def ollama():
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
     server.requests = []
+    server.capabilities = ["completion"]
     server.url = f"http://127.0.0.1:{server.server_port}"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
@@ -54,10 +57,27 @@ def ollama():
 def test_ollama_returns_only_the_code(ollama):
     ollama.reply = 200, {"message": {"content": "설명\n```python\nx = 1\n```\n끝"}}
     assert OllamaGenerator("m", ollama.url, "안내").generate(TC, "", []) == "x = 1\n"
-    path, body = ollama.requests[0]
+    path, body = ollama.requests[1]
     assert path == "/api/chat"
+    assert "think" not in body
     assert body["model"] == "m" and body["stream"] is False
     assert "첫 단계" in body["messages"][1]["content"]
+
+
+def test_thinking_is_turned_off_for_models_that_can_think(ollama):
+    ollama.capabilities = ["completion", "thinking"]
+    ollama.reply = 200, {"message": {"content": "x = 1"}}
+    generator = OllamaGenerator("m", ollama.url, "")
+    generator.generate(TC, "", [])
+    generator.generate(TC, "", [])
+    assert [path for path, _ in ollama.requests] == ["/api/show", "/api/chat", "/api/chat"]
+    assert all(body["think"] is False for path, body in ollama.requests if path == "/api/chat")
+
+
+def test_empty_reply_says_why(ollama):
+    ollama.reply = 200, {"message": {"content": "", "thinking": "음" * 5}, "done_reason": "length"}
+    with pytest.raises(GenerationError, match="length.*5"):
+        OllamaGenerator("m", ollama.url, "").generate(TC, "", [])
 
 
 @pytest.mark.parametrize(
