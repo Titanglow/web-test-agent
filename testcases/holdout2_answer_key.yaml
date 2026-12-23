@@ -1,0 +1,11 @@
+# holdout2.yaml의 정답. 채점에만 쓰고 LLM에는 절대 넣지 않는다.
+# 여기 없는 TC(19, 20)는 버그 버전에서도 PASS가 정답이다. BUG-01과 BUG-02는 이 묶음에서 재지 않는다.
+
+- bug: BUG-03
+  caught_by: TC-17
+
+- bug: BUG-04
+  caught_by: TC-16
+
+- bug: BUG-05
+  caught_by: TC-18

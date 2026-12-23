@@ -116,5 +116,5 @@ def _mock_run(tc_id: str):
 REFERENCE = {
     **{f"TC-{number:02d}": globals()[f"tc_{number:02d}"] for number in range(1, 11)},
     # 검증용 TC는 사람이 쓴 Mock 코드를 기준 코드로 함께 쓴다.
-    **{f"TC-{number}": _mock_run(f"TC-{number}") for number in range(11, 16)},
+    **{f"TC-{number}": _mock_run(f"TC-{number}") for number in range(11, 21)},
 }

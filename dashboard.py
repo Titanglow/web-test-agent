@@ -25,7 +25,11 @@ from agent.report import format_ratio, load_runs
 
 OUTPUT_DIR = Path(os.environ.get("AGENT_REPORT_DIR", REPORT_DIR))
 PROVIDER_LABELS = {"mock": "Mock (LLM 없이)", "ollama": "Ollama (로컬 LLM)"}
-TESTSET_LABELS = {"library": "기본 TC 10개", "holdout": "검증용 새 TC 5개"}
+TESTSET_LABELS = {
+    "library": "기본 TC 10개",
+    "holdout": "검증 1차 TC 5개",
+    "holdout2": "검증 2차 TC 5개",
+}
 OUTCOME_ICONS = {
     Outcome.PASS.value: "🟢",
     Outcome.FAIL.value: "🔴",
