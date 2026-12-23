@@ -31,10 +31,16 @@ METRICS = compute_metrics(RESULTS, {"BUG-1": "A", "BUG-2": "B", "BUG-3": "C"})
 
 def test_metrics():
     assert METRICS.bug_detection == Ratio(1, 3)
-    assert METRICS.false_alarm == Ratio(2, 7)
+    assert METRICS.false_alarm == Ratio(2, 5)
     assert METRICS.generation_success == Ratio(4, 5)
     assert METRICS.first_try_success == Ratio(3, 5)
-    assert METRICS.execution_errors == Ratio(1, 10)
+    assert METRICS.execution_errors == Ratio(1, 8)
+
+
+def test_failed_generation_is_not_reported_as_zero_false_alarms():
+    metrics = compute_metrics([result("A", G, G)], {"BUG-1": "A"})
+    assert str(metrics.false_alarm) == str(metrics.execution_errors) == "0/0 (-)"
+    assert metrics.bug_detection == Ratio(0, 1)
 
 
 def test_report_shows_each_outcome_and_labels_mock():
