@@ -46,7 +46,7 @@ def test_holdout_testcases_can_be_run(app):
     app.button[0].click().run()
     assert not app.exception
     assert app.dataframe[0].value.iloc[0]["TC"] == "TC-15"
-    assert app.dataframe[1].value.iloc[0]["TC 묶음"] == "검증용 새 TC 5개"
+    assert app.dataframe[1].value.iloc[0]["TC 묶음"] == "검증 1차 TC 5개"
 
 
 def test_ollama_not_running_disables_the_button(app, monkeypatch):

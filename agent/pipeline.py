@@ -22,8 +22,8 @@ ROOT = Path(__file__).parent.parent
 TESTCASE_DIR = ROOT / "testcases"
 REPORT_DIR = ROOT / "reports"
 
-# holdout은 프롬프트를 고칠 때 보지 않은 검증용 TC다. 두 묶음은 섞어서 채점하지 않는다.
-TESTSETS = ("library", "holdout")
+# holdout은 v2, holdout2는 v3를 만들 때 보지 않은 검증용 TC다. 묶음끼리는 섞어서 채점하지 않는다.
+TESTSETS = ("library", "holdout", "holdout2")
 PROVIDERS = ("mock", "ollama")
 DEFAULT_PROVIDER = os.environ.get("AGENT_PROVIDER", "mock")
 DEFAULT_MODEL = os.environ.get("AGENT_MODEL", "qwen2.5-coder:3b")

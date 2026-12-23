@@ -5,7 +5,7 @@ from .models import RunResult, TestCase
 SYSTEM = "너는 웹 QA 엔지니어다. 자연어 테스트케이스를 Python Playwright 코드로 정확히 옮긴다."
 
 # 프롬프트나 화면 안내를 바꾸면 올린다. 결과에 함께 저장해 바꾸기 전후를 구분한다.
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 
 RULES = """\
 규칙:
@@ -13,7 +13,8 @@ RULES = """\
 - 함수는 run(page, base_url) 하나만 만든다. 브라우저와 page는 이미 준비되어 있다.
 - import는 `from playwright.sync_api import expect`와 `import re`만 쓴다.
 - 주소는 page.goto(f"{base_url}/login")처럼 base_url로 시작한다. 다른 주소를 적지 않는다.
-- 사전조건도 코드로 직접 수행한다. 로그인이 필요하면 로그인부터 한다.
+- 앱은 매번 아무도 로그인하지 않고 아무 데이터도 없는 상태로 시작한다. 사전조건에 "했다"고 적힌 일도 아직 일어나지 않았다.
+- 그래서 사전조건에 적힌 일을 코드 앞부분에서 순서대로 모두 직접 한다. 다른 사용자가 한 일이면 그 사용자로 로그인해서 한다.
 - expect는 기대결과에 적힌 내용에만 쓴다. 로그인이나 중간 단계가 잘됐는지는 확인하지 않는다. Playwright가 알아서 기다린다.
 - 테스트케이스와 화면 안내에 없는 문구나 메시지를 지어내지 않는다.
 - 기대결과에 큰따옴표로 적힌 문구는 모두 확인한다. 사라져야 하는 항목도 그 문구로 찾아서 없는지 확인한다.
@@ -23,18 +24,26 @@ RULES = """\
 - try, if, while, return, with, lambda, 다른 함수나 클래스는 쓰지 않는다.
 - 기대결과와 다르면 테스트가 실패해야 한다. 앱이 틀렸을 가능성에 맞춰 기대값을 바꾸지 않는다.
 
-예시(다른 앱의 장바구니에서 "우산"을 빼면 "우산"이 사라지고 "양말" 1개만 남는지 확인):
+예시(다른 앱. 사전조건: 장바구니에 "우산"과 "양말"을 담았다. 절차: "우산"을 뺀다. 기대결과: "우산"이 사라지고 "양말" 1개만 남는다):
 ```python
 from playwright.sync_api import expect
 
 
 def run(page, base_url):
+    # 사전조건
+    page.goto(f"{base_url}/products")
+    page.get_by_test_id("product-row").filter(has_text="우산").get_by_role("button", name="담기").click()
+    page.get_by_test_id("product-row").filter(has_text="양말").get_by_role("button", name="담기").click()
+
+    # 절차
     page.goto(f"{base_url}/cart")
     umbrella = page.get_by_test_id("cart-row").filter(has_text="우산")
     umbrella.get_by_role("button", name="빼기").click()
+
+    # 기대결과
     expect(umbrella).to_have_count(0)
     expect(page.get_by_test_id("cart-row")).to_have_count(1)
-    expect(page.get_by_test_id("cart-row")).to_contain_text("양말")
+    expect(page.get_by_test_id("cart-row").filter(has_text="양말")).to_be_visible()
 ```"""
 
 
@@ -42,7 +51,7 @@ def format_testcase(tc: TestCase) -> str:
     steps = "\n".join(f"{number}. {step}" for number, step in enumerate(tc.steps, 1))
     return (
         f"[테스트케이스 {tc.id}] {tc.title}\n"
-        f"사전조건: {tc.precondition}\n"
+        f"사전조건(코드에서 먼저 직접 실행): {tc.precondition}\n"
         f"절차:\n{steps}\n"
         f"기대결과: {tc.expected}"
     )

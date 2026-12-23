@@ -113,9 +113,10 @@ def test_mock_run_end_to_end(tmp_path):
     assert len(list((folder / "generated").iterdir())) == 10
 
 
-def test_mock_run_on_holdout(tmp_path):
-    main(["--provider", "mock", "--testset", "holdout", "--output", str(tmp_path)])
+@pytest.mark.parametrize("testset", ["holdout", "holdout2"])
+def test_mock_run_on_holdout(tmp_path, testset):
+    main(["--provider", "mock", "--testset", testset, "--output", str(tmp_path)])
     data = json.loads(next(tmp_path.glob("*/results.json")).read_text(encoding="utf-8"))
-    assert data["testset"] == "holdout"
+    assert data["testset"] == testset
     assert data["metrics"]["bug_detection"] == {"count": 3, "total": 3}
     assert data["metrics"]["false_alarm"] == {"count": 0, "total": 7}

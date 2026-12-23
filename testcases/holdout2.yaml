@@ -1,0 +1,38 @@
+# 검증 2차용 TC 5개. 프롬프트 v3를 만들기 전에 정했고, 같은 TC로 v2와 v3를 모두 잰다.
+# 이 결과를 보고 프롬프트를 고치지 않는다. 정답은 holdout2_answer_key.yaml에 있다.
+
+- id: TC-16
+  title: 이미 3권을 대출한 회원의 추가 대출 거부
+  precondition: reader2 / page5678로 로그인했고 "별을 세는 밤", "바다 건너 도서관", "작은 정원의 사계절"을 대출했다.
+  steps:
+    - 도서 검색 화면에서 "Python 첫걸음"의 대출 버튼을 누른다.
+  expected: '"대출은 최대 3권까지 가능합니다." 메시지가 표시된다.'
+
+- id: TC-17
+  title: 영문 대문자로 검색
+  precondition: reader2 / page5678로 로그인했다.
+  steps:
+    - 검색어에 대문자로 "PYTHON"을 입력하고 검색 버튼을 누른다.
+  expected: 결과에 "Python 첫걸음"과 "Python 자동화 레시피" 2권이 표시된다.
+
+- id: TC-18
+  title: 대출한 도서를 검색했을 때의 상태
+  precondition: reader1 / book1234로 로그인했고 "Python 자동화 레시피"를 대출했다.
+  steps:
+    - 검색어에 "레시피"를 입력하고 검색 버튼을 누른다.
+  expected: '"Python 자동화 레시피"의 상태가 "대출 중"으로 표시된다.'
+
+- id: TC-19
+  title: 두 권 중 한 권만 반납
+  precondition: reader2 / page5678로 로그인했고 "별을 세는 밤"과 "테스트 설계 노트"를 대출했다.
+  steps:
+    - 내 대출 화면에서 "별을 세는 밤"의 반납 버튼을 누른다.
+  expected: 내 대출 목록에서 "별을 세는 밤"은 사라지고 "테스트 설계 노트"는 남아 있다.
+
+- id: TC-20
+  title: 다른 회원의 대출은 내 대출에 나오지 않음
+  precondition: reader1 / book1234로 로그인해 "작은 정원의 사계절"을 대출한 뒤 로그아웃했다.
+  steps:
+    - reader2 / page5678로 로그인한다.
+    - 내 대출 화면으로 이동한다.
+  expected: '"대출한 도서가 없습니다." 문구가 표시된다.'

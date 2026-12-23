@@ -1,7 +1,9 @@
 import pytest
 
 from agent.checker import check_code
+from agent.generators import MockGenerator
 from agent.models import TestCase
+from agent.pipeline import TESTSETS, load_testcases
 
 TC = TestCase("TC-X", "제목", "없음", ("한다",), '"대출 중"으로 표시된다.')
 GOOD = 'expect(page.get_by_test_id("book-status")).to_have_text("대출 중")'
@@ -85,3 +87,35 @@ def test_rejects_unsafe_module_code(header):
 @pytest.mark.parametrize("text", ["def run(page:", "", "def test(page):\n    pass\n"])
 def test_rejects_malformed_code(text):
     assert check_code(text, TC)
+
+
+LOGIN = 'page.get_by_role("button", name="로그인").click()'
+BORROW = 'page.get_by_test_id("book-row").get_by_role("button", name="대출").click()'
+
+
+@pytest.mark.parametrize(
+    ("precondition", "lines", "missing"),
+    [
+        ("reader1로 로그인했고 책을 대출했다.", [LOGIN, BORROW], []),
+        ("reader1로 로그인했고 책을 대출했다.", [LOGIN], ["대출"]),
+        ("reader1로 로그인했다.", [BORROW], ["로그인"]),
+        ("reader1로 로그인해 책을 대출한 뒤 로그아웃했다.", [LOGIN, BORROW], ["로그아웃"]),
+        ("로그아웃 상태로 로그인 화면에 있다.", [], []),
+        # 버튼을 변수에 담아 눌러도 알아본다. 확인만 하고 누르지 않은 것은 인정하지 않는다.
+        ("대출했다.", ['b = page.get_by_role("button", name="대출")', "b.click()"], []),
+        ("대출했다.", ['expect(page.get_by_text("대출")).to_be_visible()'], ["대출"]),
+    ],
+)
+def test_precondition_must_be_performed(precondition, lines, missing):
+    tc = TestCase("TC-X", "제목", precondition, ("한다",), TC.expected)
+    problems = check_code(code(*lines, GOOD), tc)
+    assert len(problems) == len(missing)
+    for name, problem in zip(missing, problems):
+        assert f"사전조건에 적힌 {name}을" in problem
+
+
+@pytest.mark.parametrize("testset", TESTSETS)
+def test_handwritten_code_passes(testset):
+    for raw in load_testcases(testset):
+        tc = TestCase.from_dict(raw)
+        assert check_code(MockGenerator().generate(tc, "", []), tc) == []
