@@ -44,7 +44,10 @@ def execute(code: str, base_url: str) -> tuple[Outcome, str]:
         if (url.scheme, url.netloc) == (allowed.scheme, allowed.netloc):
             route.continue_()
         else:
-            blocked.append(route.request.url)
+            # 외부 요청은 모두 막는다. 다만 광고 차단 프로그램 등이 페이지에 끼워 넣은 스크립트
+            # 요청은 테스트 코드의 잘못이 아니므로, 페이지 이동만 실행 오류로 본다.
+            if route.request.is_navigation_request():
+                blocked.append(route.request.url)
             route.abort()
 
     with sync_playwright() as playwright:

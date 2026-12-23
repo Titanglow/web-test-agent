@@ -20,7 +20,12 @@ PROCESS_TIMEOUT_SEC = 60
 
 def execute_on_app(code: str, bugs: Iterable[Bug], timeout: float = PROCESS_TIMEOUT_SEC) -> RunResult:
     """새로 띄운 앱에 코드를 실행한다. 대출 상태가 다른 TC와 섞이지 않는다."""
-    with tempfile.TemporaryDirectory() as folder, running_app(bugs) as base_url:
+    with running_app(bugs) as base_url:
+        return execute_at(code, base_url, timeout)
+
+
+def execute_at(code: str, base_url: str, timeout: float = PROCESS_TIMEOUT_SEC) -> RunResult:
+    with tempfile.TemporaryDirectory() as folder:
         code_path = Path(folder, "generated_test.py")
         result_path = Path(folder, "result.json")
         code_path.write_text(code, encoding="utf-8")
