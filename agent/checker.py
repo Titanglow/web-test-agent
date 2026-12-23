@@ -1,8 +1,9 @@
 """생성된 코드를 실행하기 전에 AST로 검사한다.
 
-확인하는 것은 두 가지다.
+확인하는 것은 세 가지다.
 1. TC의 기대결과를 실제로 확인하는 assert가 있는가.
-2. 허용한 문법, 이름, 메서드만 쓰고 가짜 웹앱 주소에만 접속하는가.
+2. 사전조건에 적힌 일을 코드에서 직접 하는가.
+3. 허용한 문법, 이름, 메서드만 쓰고 가짜 웹앱 주소에만 접속하는가.
 """
 
 from __future__ import annotations
@@ -54,6 +55,10 @@ FORBIDDEN_NODES = {
     ast.Continue: "continue",
     ast.NamedExpr: ":=",
 }
+# 사전조건에 이 표현이 있으면 같은 이름의 버튼을 누르는 코드가 있어야 한다.
+PRECONDITION_ACTIONS = {
+    name: re.compile(rf"{name}(했|해|한 )") for name in ("로그인", "로그아웃", "대출", "반납")
+}
 URL_PATTERN = re.compile(r"://|^\s*//|^\s*(javascript|file|data|about|view-source):", re.IGNORECASE)
 
 
@@ -68,7 +73,11 @@ def check_code(code: str, tc: TestCase) -> list[str]:
     if run is None:
         return ["모듈에는 import와 run(page, base_url) 함수 하나만 있어야 한다."]
 
-    problems = [*_check_safety(tree, run), *_check_assertions(run, tc)]
+    problems = [
+        *_check_safety(tree, run),
+        *_check_precondition(run, tc),
+        *_check_assertions(run, tc),
+    ]
     return list(dict.fromkeys(problems))
 
 
@@ -150,6 +159,25 @@ def _is_called_with_base_url(run: ast.FunctionDef, attribute: ast.Attribute) -> 
                 url = first.value if isinstance(first, ast.FormattedValue) else None
             return isinstance(url, ast.Name) and url.id == "base_url"
     return False
+
+
+def _check_precondition(run: ast.FunctionDef, tc: TestCase) -> list[str]:
+    sources = _variable_sources(run)
+    clicked: set[str] = set()
+    for node in ast.walk(run):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "click"
+        ):
+            clicked |= _trace(node.func.value, sources)[1]
+
+    return [
+        f"사전조건에 적힌 {name}을 하는 코드가 없다. 앱은 빈 상태로 시작하므로 "
+        f'"{name}" 버튼을 누르는 코드를 절차보다 먼저 넣는다.'
+        for name, pattern in PRECONDITION_ACTIONS.items()
+        if pattern.search(tc.precondition) and name not in clicked
+    ]
 
 
 def _check_assertions(run: ast.FunctionDef, tc: TestCase) -> list[str]:
