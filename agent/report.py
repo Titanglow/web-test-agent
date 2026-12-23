@@ -16,8 +16,11 @@ MOCK_NOTICE = (
 )
 
 
-def render_markdown(results: list[TestCaseResult], metrics: Metrics, generator_name: str) -> str:
-    lines = ["# 웹 테스트 에이전트 결과", "", f"코드 생성: `{generator_name}`", ""]
+def render_markdown(
+    results: list[TestCaseResult], metrics: Metrics, generator_name: str, testset: str
+) -> str:
+    lines = ["# 웹 테스트 에이전트 결과", ""]
+    lines += [f"코드 생성: `{generator_name}` · TC 묶음: `{testset}`", ""]
     if generator_name == "mock":
         lines += [MOCK_NOTICE, ""]
     lines += [
@@ -69,6 +72,7 @@ def save_report(
     results: list[TestCaseResult],
     metrics: Metrics,
     generator_name: str,
+    testset: str,
     created_at: datetime,
     elapsed_sec: float,
 ) -> None:
@@ -80,6 +84,7 @@ def save_report(
 
     data = {
         "generator": generator_name,
+        "testset": testset,
         "prompt_version": None if generator_name == "mock" else PROMPT_VERSION,
         "created_at": created_at.isoformat(timespec="seconds"),
         "elapsed_sec": round(elapsed_sec, 1),
@@ -90,7 +95,7 @@ def save_report(
         json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     (folder / "report.md").write_text(
-        render_markdown(results, metrics, generator_name), encoding="utf-8"
+        render_markdown(results, metrics, generator_name, testset), encoding="utf-8"
     )
 
 

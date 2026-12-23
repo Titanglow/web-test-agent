@@ -16,6 +16,7 @@ from agent.pipeline import (
     DEFAULT_PROVIDER,
     PROVIDERS,
     REPORT_DIR,
+    TESTSETS,
     load_testcases,
     make_generator,
     run_testcases,
@@ -24,6 +25,7 @@ from agent.report import format_ratio, load_runs
 
 OUTPUT_DIR = Path(os.environ.get("AGENT_REPORT_DIR", REPORT_DIR))
 PROVIDER_LABELS = {"mock": "Mock (LLM 없이)", "ollama": "Ollama (로컬 LLM)"}
+TESTSET_LABELS = {"library": "기본 TC 10개", "holdout": "검증용 새 TC 5개"}
 OUTCOME_ICONS = {
     Outcome.PASS.value: "🟢",
     Outcome.FAIL.value: "🔴",
@@ -44,7 +46,12 @@ def outcome_label(outcome: str) -> str:
 
 def run_label(run: dict) -> str:
     when = run["created_at"].replace("T", " ")
-    return f"{when} · {run['generator']} · TC {len(run['results'])}개"
+    return f"{when} · {run['generator']} · {testset_label(run)} 중 {len(run['results'])}개"
+
+
+def testset_label(run: dict) -> str:
+    # 묶음을 저장하기 전의 결과는 모두 기본 TC로 실행한 것이다.
+    return TESTSET_LABELS[run.get("testset", "library")]
 
 
 def choose_model() -> tuple[str, str]:
@@ -62,7 +69,9 @@ def choose_model() -> tuple[str, str]:
     return st.selectbox("모델", models, index=default), url
 
 
-def run_selected(testcases: list[dict], provider: str, model: str, url: str) -> None:
+def run_selected(
+    testcases: list[dict], testset: str, provider: str, model: str, url: str
+) -> None:
     progress = st.progress(0.0, f"0/{len(testcases)} 실행 중")
     done = 0
 
@@ -72,7 +81,7 @@ def run_selected(testcases: list[dict], provider: str, model: str, url: str) -> 
         progress.progress(done / len(testcases), f"{done}/{len(testcases)} {result.testcase.title}")
 
     generator = make_generator(provider, model, url)
-    folder = run_testcases(testcases, generator, OUTPUT_DIR, show_progress)
+    folder = run_testcases(testcases, generator, testset, OUTPUT_DIR, show_progress)
     progress.empty()
     st.session_state["selected_run"] = folder.name
 
@@ -142,6 +151,7 @@ def show_comparison(runs: dict[str, dict]) -> None:
                 "코드 생성": run["generator"],
                 # 버전을 저장하기 전의 LLM 결과는 모두 첫 프롬프트로 만든 것이다.
                 "프롬프트": "-" if run["generator"] == "mock" else f"v{run.get('prompt_version', 1)}",
+                "TC 묶음": testset_label(run),
                 "TC 수": len(run["results"]),
                 **{label: format_ratio(run["metrics"][key]) for key, label in METRIC_LABELS.items()},
                 "걸린 시간(초)": run["elapsed_sec"],
@@ -150,19 +160,20 @@ def show_comparison(runs: dict[str, dict]) -> None:
         ],
         hide_index=True,
     )
-    st.caption("TC 수가 같은 실행끼리 비교하세요. mock은 LLM 성능이 아닙니다.")
+    st.caption("TC 묶음과 수가 같은 실행끼리 비교하세요. mock은 LLM 성능이 아닙니다.")
 
 
 def main() -> None:
     st.set_page_config(page_title="웹 테스트 에이전트", layout="wide")
     st.title("웹 테스트 에이전트")
 
-    testcases = {tc["id"]: tc for tc in load_testcases()}
     with st.sidebar:
         st.header("실행 설정")
         default = PROVIDERS.index(DEFAULT_PROVIDER) if DEFAULT_PROVIDER in PROVIDERS else 0
         provider = st.radio("모드", PROVIDERS, default, format_func=PROVIDER_LABELS.get)
         model, url = choose_model() if provider == "ollama" else ("", "")
+        testset = st.radio("TC 묶음", TESTSETS, format_func=TESTSET_LABELS.get)
+        testcases = {tc["id"]: tc for tc in load_testcases(testset)}
         selected = st.multiselect(
             "실행할 TC",
             list(testcases),
@@ -174,7 +185,8 @@ def main() -> None:
         st.caption("실행 중에 설정을 바꾸면 실행이 중단됩니다.")
 
     if clicked:
-        run_selected([testcases[key] for key in selected or testcases], provider, model, url)
+        chosen = [testcases[key] for key in selected or testcases]
+        run_selected(chosen, testset, provider, model, url)
 
     runs = load_runs(OUTPUT_DIR)
     if not runs:
