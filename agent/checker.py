@@ -1,0 +1,224 @@
+"""생성된 코드를 실행하기 전에 AST로 검사한다.
+
+확인하는 것은 두 가지다.
+1. TC의 기대결과를 실제로 확인하는 assert가 있는가.
+2. 허용한 문법, 이름, 메서드만 쓰고 가짜 웹앱 주소에만 접속하는가.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+
+from .models import TestCase
+
+ALLOWED_IMPORTS = {"re": None, "playwright.sync_api": {"Page", "expect"}}
+ALLOWED_BUILTINS = set(
+    "all any bool enumerate int len list print range set sorted str sum tuple zip".split()
+)
+ALLOWED_ATTRIBUTES = set(
+    # page와 locator
+    "goto get_by_alt_text get_by_label get_by_placeholder get_by_role get_by_test_id get_by_text "
+    "get_by_title locator filter nth first last and_ or_ click dblclick fill clear press "
+    "press_sequentially check uncheck select_option focus hover count all inner_text text_content "
+    "all_inner_texts all_text_contents input_value get_attribute is_visible is_hidden is_enabled "
+    "is_disabled is_checked url title wait_for wait_for_url wait_for_load_state reload go_back "
+    # 문자열과 목록
+    "strip lower upper casefold split replace startswith endswith join append "
+    # re
+    "compile escape search match fullmatch IGNORECASE".split()
+)
+ASSERTION_METHOD = re.compile(r"(not_)?to_(be|have|contain|match)_\w+")
+FORBIDDEN_NODES = {
+    ast.Try: "try",
+    ast.TryStar: "try",
+    ast.If: "if",
+    ast.While: "while",
+    ast.With: "with",
+    ast.Return: "return",
+    ast.Lambda: "lambda",
+    ast.ClassDef: "class",
+    ast.AsyncFunctionDef: "async def",
+    ast.Global: "global",
+    ast.Nonlocal: "nonlocal",
+    ast.Match: "match",
+    ast.Delete: "del",
+    ast.Break: "break",
+    ast.Continue: "continue",
+    ast.NamedExpr: ":=",
+}
+URL_PATTERN = re.compile(r"://|^\s*//|^\s*(javascript|file|data|about|view-source):", re.IGNORECASE)
+
+
+def check_code(code: str, tc: TestCase) -> list[str]:
+    """문제 목록을 돌려준다. 비어 있으면 통과다."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError) as error:
+        return [f"파이썬 문법 오류: {error}"]
+
+    run = _find_run(tree)
+    if run is None:
+        return ["모듈에는 import와 run(page, base_url) 함수 하나만 있어야 한다."]
+
+    problems = [*_check_safety(tree, run), *_check_assertions(run, tc)]
+    return list(dict.fromkeys(problems))
+
+
+def _find_run(tree: ast.Module) -> ast.FunctionDef | None:
+    others = [node for node in tree.body if not isinstance(node, (ast.Import, ast.ImportFrom))]
+    if len(others) != 1 or not isinstance(others[0], ast.FunctionDef):
+        return None
+    run = others[0]
+    args = run.args
+    extras = args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg or args.defaults
+    names = [arg.arg for arg in args.args]
+    if run.name != "run" or names != ["page", "base_url"] or extras or run.decorator_list:
+        return None
+    return run
+
+
+def _check_safety(tree: ast.Module, run: ast.FunctionDef) -> list[str]:
+    problems = []
+    imported = set()
+    assigned = {
+        node.id
+        for node in ast.walk(run)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    }
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name != "re" or alias.asname:
+                    problems.append(f"허용하지 않는 import: {alias.name}")
+                imported.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            allowed = ALLOWED_IMPORTS.get(node.module or "") or set()
+            for alias in node.names:
+                if alias.name not in allowed or alias.asname:
+                    problems.append(f"허용하지 않는 import: {node.module}.{alias.name}")
+                imported.add(alias.asname or alias.name)
+
+    reserved = {"page", "base_url", "expect", "re"} & assigned
+    if reserved:
+        problems.append(f"다시 정의할 수 없는 이름: {', '.join(sorted(reserved))}")
+
+    known = imported | assigned | ALLOWED_BUILTINS | {"page", "base_url"}
+    for node in ast.walk(run):
+        for forbidden, label in FORBIDDEN_NODES.items():
+            if isinstance(node, forbidden):
+                problems.append(f"쓸 수 없는 문법: {label}")
+        if isinstance(node, ast.FunctionDef) and node is not run:
+            problems.append("run 안에 다른 함수를 만들 수 없다.")
+        elif isinstance(node, ast.Name) and node.id not in known and node.id != "None":
+            problems.append(f"허용하지 않거나 정의되지 않은 이름: {node.id}")
+        elif isinstance(node, ast.Attribute):
+            if node.attr not in ALLOWED_ATTRIBUTES and not ASSERTION_METHOD.fullmatch(node.attr):
+                problems.append(f"허용하지 않는 속성 또는 메서드: {node.attr}")
+            if node.attr == "goto" and not _is_called_with_base_url(run, node):
+                problems.append("page.goto()의 주소는 base_url로 시작해야 한다.")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if URL_PATTERN.search(node.value):
+                problems.append(f"직접 적은 주소는 쓸 수 없다: {node.value[:60]}")
+    return problems
+
+
+def _is_called_with_base_url(run: ast.FunctionDef, attribute: ast.Attribute) -> bool:
+    for node in ast.walk(run):
+        if isinstance(node, ast.Call) and node.func is attribute:
+            url = node.args[0] if node.args else None
+            while isinstance(url, ast.BinOp) and isinstance(url.op, ast.Add):
+                url = url.left
+            if isinstance(url, ast.JoinedStr) and url.values:
+                first = url.values[0]
+                url = first.value if isinstance(first, ast.FormattedValue) else None
+            return isinstance(url, ast.Name) and url.id == "base_url"
+    return False
+
+
+def _check_assertions(run: ast.FunctionDef, tc: TestCase) -> list[str]:
+    sources = _variable_sources(run)
+    checked_texts: set[str] = set()
+    found = False
+
+    for expression in _assertions(run.body, sources):
+        if any(isinstance(node, ast.Or) for node in ast.walk(expression)):
+            continue  # "A or True"처럼 항상 참이 될 수 있다.
+        names, texts = _trace(expression, sources)
+        if "page" not in names:
+            continue  # 화면을 보지 않는 assert는 확인이 아니다.
+        found = True
+        checked_texts |= texts
+
+    if not found:
+        return ["화면 내용을 확인하는 assert 또는 expect가 없다."]
+
+    # 기대결과에 큰따옴표로 적힌 문구가 assert 어딘가에 쓰였는지 본다.
+    expected_texts = re.findall(r'"([^"]+)"', tc.expected)
+    return [
+        f'기대결과의 "{expected}"를 확인하는 assert가 없다.'
+        for expected in expected_texts
+        if not any(expected in text for text in checked_texts)
+    ]
+
+
+def _variable_sources(run: ast.FunctionDef) -> dict[str, list[ast.expr]]:
+    """변수 이름 -> 그 변수에 값을 준 식."""
+    sources: dict[str, list[ast.expr]] = {}
+    for node in ast.walk(run):
+        if isinstance(node, ast.Assign):
+            pairs = [(target, node.value) for target in node.targets]
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value:
+            pairs = [(node.target, node.value)]
+        elif isinstance(node, (ast.For, ast.comprehension)):
+            pairs = [(node.target, node.iter)]
+        else:
+            continue
+        for target, value in pairs:
+            for name in ast.walk(target):
+                if isinstance(name, ast.Name):
+                    sources.setdefault(name.id, []).append(value)
+    return sources
+
+
+def _trace(expression: ast.expr, sources: dict[str, list[ast.expr]]) -> tuple[set[str], set[str]]:
+    """식이 변수를 거쳐 닿는 이름과 문자열을 모은다."""
+    names: set[str] = set()
+    texts: set[str] = set()
+    pending = [expression]
+    while pending:
+        for node in ast.walk(pending.pop()):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                texts.add(node.value)
+            elif isinstance(node, ast.Name) and node.id not in names:
+                names.add(node.id)
+                pending.extend(sources.get(node.id, []))
+    return names, texts
+
+
+def _assertions(body: list[ast.stmt], sources: dict[str, list[ast.expr]]) -> list[ast.expr]:
+    """반드시 실행되는 assert와 expect 식만 모은다."""
+    found = []
+    for statement in body:
+        if isinstance(statement, ast.Assert):
+            found.append(statement.test)
+        elif isinstance(statement, ast.Expr) and _is_expect_call(statement.value):
+            found.append(statement.value)
+        elif isinstance(statement, ast.For):
+            names, _ = _trace(statement.iter, sources)
+            # 화면에서 읽은 목록은 비어 있을 수 있어 그 안의 assert는 실행을 보장하지 못한다.
+            if "page" not in names:
+                found.extend(_assertions(statement.body, sources))
+    return found
+
+
+def _is_expect_call(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and ASSERTION_METHOD.fullmatch(node.func.attr) is not None
+        and isinstance(node.func.value, ast.Call)
+        and isinstance(node.func.value.func, ast.Name)
+        and node.func.value.func.id == "expect"
+    )
