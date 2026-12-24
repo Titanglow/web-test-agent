@@ -143,6 +143,9 @@ def show_testcase(result: dict) -> None:
     if result["first_problems"]:
         st.warning("첫 코드가 검사를 통과하지 못해 다시 만들었습니다.")
         st.text("\n".join(result["first_problems"]))
+    if result.get("first_error"):  # 이 항목을 저장하기 전의 결과에는 없다.
+        st.warning("정상 버전에서 실행 오류가 나서 코드를 한 번 다시 쓰게 했습니다.")
+        st.code(result["first_error"], language=None)
     with st.expander("생성된 코드"):
         st.code(result["code"] or "(코드 없음)", language="python")
 

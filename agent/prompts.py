@@ -5,7 +5,9 @@ from .models import RunResult, TestCase
 SYSTEM = "너는 웹 QA 엔지니어다. 자연어 테스트케이스를 Python Playwright 코드로 정확히 옮긴다."
 
 # 프롬프트나 화면 안내를 바꾸면 올린다. 결과에 함께 저장해 바꾸기 전후를 구분한다.
-PROMPT_VERSION = 4
+PROMPT_VERSION = 5
+
+MAX_ERROR_CHARS = 2000  # 오류 뒤에 붙는 화면 내용이 길어도 num_ctx를 넘지 않게 한다.
 
 RULES = """\
 규칙:
@@ -68,10 +70,20 @@ def generation_prompt(
     if problems:
         listed = "\n".join(f"- {problem}" for problem in problems)
         parts.append(
-            f"앞서 만든 코드가 검사를 통과하지 못했다.\n```python\n{previous_code}\n```\n"
+            f"앞서 만든 코드에 문제가 있다.\n```python\n{previous_code}\n```\n"
             f"문제:\n{listed}\n문제를 모두 고친 전체 코드를 다시 작성한다."
         )
     return "\n\n".join(parts)
+
+
+def execution_problems(error: str) -> list[str]:
+    """실행 오류를 generation_prompt에 넣을 문제 목록으로 바꾼다."""
+    return [
+        "코드를 실행했더니 앱을 확인하기 전에 오류로 멈췄다. 오류 내용:\n"
+        f"{error.strip()[:MAX_ERROR_CHARS]}",
+        "오류를 낸 줄의 요소 찾는 방법, 메서드, 순서만 고친다. 테스트케이스에 적힌 입력값과 "
+        "기대결과는 바꾸거나 빼지 않는다.",
+    ]
 
 
 def explanation_prompt(tc: TestCase, page_guide: str, code: str, result: RunResult) -> str:

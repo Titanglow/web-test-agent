@@ -55,6 +55,10 @@ def compute_metrics(results: list[TestCaseResult], caught_by: dict[str, str]) ->
         bug_detection=Ratio(detected, len(caught_by)),
         false_alarm=Ratio(should_pass.count(Outcome.FAIL), len(should_pass)),
         generation_success=Ratio(sum(r.generated for r in results), len(results)),
-        first_try_success=Ratio(sum(r.generated and r.attempts == 1 for r in results), len(results)),
+        first_try_success=Ratio(
+            # 실행 오류로 다시 쓴 횟수는 빼고, 첫 코드가 검사를 통과했는지만 본다.
+            sum(r.generated and r.attempts - bool(r.first_error) == 1 for r in results),
+            len(results),
+        ),
         execution_errors=Ratio(executed.count(Outcome.EXECUTION_ERROR), len(executed)),
     )

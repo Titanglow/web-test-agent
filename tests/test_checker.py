@@ -1,6 +1,8 @@
+from dataclasses import replace
+
 import pytest
 
-from agent.checker import check_code
+from agent.checker import check_code, dropped_values
 from agent.generators import MockGenerator
 from agent.models import TestCase
 from agent.pipeline import TESTSETS, load_testcases
@@ -122,3 +124,19 @@ def test_handwritten_code_passes(testset):
     for raw in load_testcases(testset):
         tc = TestCase.from_dict(raw)
         assert check_code(MockGenerator().generate(tc, "", []), tc) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "dropped"),
+    [
+        ('"7명"', '"7"', []),  # 단위만 뺀 것은 값을 바꾼 것이 아니다.
+        ('"7"', '"6"', ["7"]),
+        ('"7"', '"17:00"', ["7"]),
+        ('"08:00"', '"09:00"', ["08:00"]),
+        ('"노을"', '"바다"', ["노을"]),
+        ('"x"', '"y"', []),  # 이전 코드에도 없던 값은 보지 않는다.
+    ],
+)
+def test_dropped_values(old, new, dropped):
+    tc = replace(TC, steps=("회의실 '노을'을 '08:00'부터 고른다.", "참석 인원을 7명으로 입력한다."))
+    assert dropped_values(old, new, tc) == dropped
