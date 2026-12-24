@@ -5,7 +5,7 @@ from .models import RunResult, TestCase
 SYSTEM = "너는 웹 QA 엔지니어다. 자연어 테스트케이스를 Python Playwright 코드로 정확히 옮긴다."
 
 # 프롬프트나 화면 안내를 바꾸면 올린다. 결과에 함께 저장해 바꾸기 전후를 구분한다.
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
 
 RULES = """\
 규칙:
@@ -18,7 +18,11 @@ RULES = """\
 - expect는 기대결과에 적힌 내용에만 쓴다. 로그인이나 중간 단계가 잘됐는지는 확인하지 않는다. Playwright가 알아서 기다린다.
 - 테스트케이스와 화면 안내에 없는 문구나 메시지를 지어내지 않는다.
 - 기대결과에 큰따옴표로 적힌 문구는 모두 확인한다. 사라져야 하는 항목도 그 문구로 찾아서 없는지 확인한다.
-- 확인 메서드는 to_be_visible, to_have_text, to_contain_text, to_have_count, to_have_url만 쓴다. 개수는 expect(목록).to_have_count(숫자)로 확인한다.
+- 기대결과의 항목이 어느 화면에 있는지 화면 안내에서 먼저 찾는다. 지금 화면에 없으면 그 화면으로 이동한 뒤 확인한다.
+- 없어야 하는 항목은 to_have_count(0)으로만 확인한다. 같은 항목에 to_be_visible을 함께 쓰지 않는다.
+- 메시지가 나온다고만 적혀 있고 정확한 문구가 없으면 문구를 비교하지 않고 메시지가 보이는지만 확인한다.
+- 입력칸에 넣은 값은 화면 글자가 아니므로 to_have_text로 읽을 수 없다. 값은 to_have_value, 글자를 가리는 입력칸인지는 to_have_attribute("type", "password")로 확인한다.
+- 확인 메서드는 to_be_visible, to_be_disabled, to_have_text, to_contain_text, to_have_count, to_have_url, to_have_value, to_have_attribute만 쓴다. 개수는 expect(목록).to_have_count(숫자)로 확인한다.
 - 목록의 한 줄은 page.get_by_test_id("줄 id").filter(has_text="항목 이름")으로 찾고, 버튼이나 상태는 그 줄 안에서 찾는다.
 - 같은 글자가 화면 여러 곳에 있을 수 있으니 get_by_text보다 get_by_role과 get_by_test_id를 먼저 쓴다.
 - try, if, while, return, with, lambda, 다른 함수나 클래스는 쓰지 않는다.

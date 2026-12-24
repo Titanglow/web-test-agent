@@ -101,6 +101,9 @@ BORROW = 'page.get_by_test_id("book-row").get_by_role("button", name="대출").c
         ("reader1로 로그인했다.", [BORROW], ["로그인"]),
         ("reader1로 로그인해 책을 대출한 뒤 로그아웃했다.", [LOGIN, BORROW], ["로그아웃"]),
         ("로그아웃 상태로 로그인 화면에 있다.", [], []),
+        ("회원이 대출한 도서가 하나도 없는 상태", [], []),
+        ("reader1로 로그인했고 대출한 도서가 없다.", [LOGIN], []),
+        ("대출한 도서가 있고 반납한 도서는 없다.", [], ["대출"]),
         # 버튼을 변수에 담아 눌러도 알아본다. 확인만 하고 누르지 않은 것은 인정하지 않는다.
         ("대출했다.", ['b = page.get_by_role("button", name="대출")', "b.click()"], []),
         ("대출했다.", ['expect(page.get_by_text("대출")).to_be_visible()'], ["대출"]),
