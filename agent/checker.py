@@ -56,8 +56,10 @@ FORBIDDEN_NODES = {
     ast.NamedExpr: ":=",
 }
 # 사전조건에 이 표현이 있으면 같은 이름의 버튼을 누르는 코드가 있어야 한다.
+# "대출한 도서가 하나도 없는 상태"는 대출하지 않았다는 뜻이라 뺀다.
 PRECONDITION_ACTIONS = {
-    name: re.compile(rf"{name}(했|해|한 )") for name in ("로그인", "로그아웃", "대출", "반납")
+    name: re.compile(rf"{name}(했|해|한 (?!\S+ (?:(?:하나도|한 권도|아직|전혀) )?없))")
+    for name in ("로그인", "로그아웃", "대출", "반납")
 }
 URL_PATTERN = re.compile(r"://|^\s*//|^\s*(javascript|file|data|about|view-source):", re.IGNORECASE)
 
