@@ -23,6 +23,7 @@ RULES = """\
 - 기대결과의 항목이 어느 화면에 있는지 화면 안내에서 먼저 찾는다. 지금 화면에 없으면 그 화면으로 이동한 뒤 확인한다.
 - 없어야 하는 항목은 to_have_count(0)으로만 확인한다. 같은 항목에 to_be_visible을 함께 쓰지 않는다.
 - 메시지가 나온다고만 적혀 있고 정확한 문구가 없으면 문구를 비교하지 않고 메시지가 보이는지만 확인한다.
+- 양식을 제출하기 전에 화면 안내에 적힌 그 양식의 입력칸과 선택 상자를 모두 채운다. 테스트케이스에 값이 없는 칸은 화면 안내와 요구사항에 맞는 정상 값으로 채워서, 확인하려는 것 말고 다른 이유로 거부되지 않게 한다. 테스트케이스가 비우라고 한 칸은 비워 둔다.
 - 입력칸에 넣은 값은 화면 글자가 아니므로 to_have_text로 읽을 수 없다. 값은 to_have_value, 글자를 가리는 입력칸인지는 to_have_attribute("type", "password")로 확인한다.
 - 확인 메서드는 to_be_visible, to_be_disabled, to_have_text, to_contain_text, to_have_count, to_have_url, to_have_value, to_have_attribute만 쓴다. 개수는 expect(목록).to_have_count(숫자)로 확인한다.
 - 목록의 한 줄은 page.get_by_test_id("줄 id").filter(has_text="항목 이름")으로 찾고, 버튼이나 상태는 그 줄 안에서 찾는다.
