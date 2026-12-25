@@ -61,6 +61,8 @@ PRECONDITION_ACTIONS = {
     name: re.compile(rf"{name}(했|해|한 (?!\S+ (?:(?:하나도|한 권도|아직|전혀) )?없))")
     for name in ("로그인", "로그아웃", "대출", "반납")
 }
+# TC에서 따옴표로 묶은 값, 시각, 숫자
+VALUE_PATTERN = re.compile(r"""'[^'\n]+'|"[^"\n]+"|(?<![\w:])\d+(?::\d+)?""")
 URL_PATTERN = re.compile(r"://|^\s*//|^\s*(javascript|file|data|about|view-source):", re.IGNORECASE)
 
 
@@ -81,6 +83,30 @@ def check_code(code: str, tc: TestCase) -> list[str]:
         *_check_assertions(run, tc),
     ]
     return list(dict.fromkeys(problems))
+
+
+def dropped_values(old_code: str, new_code: str, tc: TestCase) -> list[str]:
+    """TC에 적힌 값 중 이전 코드에는 있었는데 새 코드에서 사라진 것.
+
+    실행 오류를 고치면서 되는 값으로 바꿔 넣으면 TC와 다른 테스트가 된다.
+    """
+    text = "\n".join([tc.precondition, *tc.steps, tc.expected])
+    old, new = _constants(old_code), _constants(new_code)
+    return [
+        value
+        for value in dict.fromkeys(match.group().strip("'\"") for match in VALUE_PATTERN.finditer(text))
+        if _contains(old, value) and not _contains(new, value)
+    ]
+
+
+def _constants(code: str) -> list[str]:
+    return [str(node.value) for node in ast.walk(ast.parse(code)) if isinstance(node, ast.Constant)]
+
+
+def _contains(constants: list[str], value: str) -> bool:
+    # 숫자 1이 "10:00" 안에서 발견되지 않게 앞뒤가 숫자인 경우는 뺀다.
+    pattern = re.compile(rf"(?<![\d:]){re.escape(value)}(?![\d:])")
+    return any(pattern.search(constant) for constant in constants)
 
 
 def _find_run(tree: ast.Module) -> ast.FunctionDef | None:

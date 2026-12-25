@@ -49,3 +49,9 @@ def test_report_shows_each_outcome_and_labels_mock():
     assert "| C | 제목 | PASS | 실행 오류 | 1 |" in report
     assert "| E | 제목 | 생성 실패 | 생성 실패 | 2 |" in report
     assert "Mock" not in render_markdown(RESULTS, METRICS, "ollama:m", "library")
+
+
+def test_rewrite_after_execution_error_still_counts_as_first_try():
+    rewritten = result("A", P, F, attempts=2)
+    rewritten.first_error = "오류"
+    assert compute_metrics([rewritten], {}).first_try_success == Ratio(1, 1)

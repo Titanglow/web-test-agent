@@ -52,6 +52,7 @@ class TestCaseResult:
     attempts: int
     problems: list[str] = field(default_factory=list)  # 마지막 코드에 남은 문제
     first_problems: list[str] = field(default_factory=list)  # 재생성을 부른 문제
+    first_error: str = ""  # 실행한 뒤 코드를 다시 쓰게 한 실행 오류
     runs: dict[str, RunResult] = field(default_factory=dict)  # 앱 버전 -> 결과
 
     @property

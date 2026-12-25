@@ -34,6 +34,8 @@ def render_markdown(
         f"| 첫 시도 생성 성공률 | {metrics.first_try_success} |",
         f"| 실행 오류 | {metrics.execution_errors} |",
         "",
+        f"정상 버전에서 실행 오류가 나 코드를 다시 쓰게 한 TC: {sum(bool(r.first_error) for r in results)}개",
+        "",
         "## TC별 결과",
         "",
         f"| TC | 제목 | {NORMAL} | {BUGGY} | 생성 시도 |",
