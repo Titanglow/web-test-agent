@@ -1,9 +1,10 @@
 """생성된 코드를 실행하기 전에 AST로 검사한다.
 
-확인하는 것은 세 가지다.
+확인하는 것은 네 가지다.
 1. TC의 기대결과를 실제로 확인하는 assert가 있는가.
 2. 사전조건에 적힌 일을 코드에서 직접 하는가.
 3. 허용한 문법, 이름, 메서드만 쓰고 가짜 웹앱 주소에만 접속하는가.
+4. 실행하면 반드시 오류가 나는 Playwright 사용법이 없는가.
 """
 
 from __future__ import annotations
@@ -37,6 +38,11 @@ ASSERTION_METHODS = {
     for name in dir(assertions)
     if name.startswith(("to_", "not_to_"))
 }
+# page에서 바로 부르면 첫 인자로 요소가 아니라 셀렉터 문자열을 받는 메서드
+SELECTOR_METHODS = set(
+    "click dblclick fill press check uncheck select_option focus hover inner_text text_content "
+    "input_value get_attribute is_visible is_hidden is_enabled is_disabled is_checked".split()
+)
 FORBIDDEN_NODES = {
     ast.Try: "try",
     ast.TryStar: "try",
@@ -79,6 +85,7 @@ def check_code(code: str, tc: TestCase) -> list[str]:
 
     problems = [
         *_check_safety(tree, run),
+        *_check_usage(run),
         *_check_precondition(run, tc),
         *_check_assertions(run, tc),
     ]
@@ -174,6 +181,60 @@ def _check_safety(tree: ast.Module, run: ast.FunctionDef) -> list[str]:
             if URL_PATTERN.search(node.value):
                 problems.append(f"직접 적은 주소는 쓸 수 없다: {node.value[:60]}")
     return problems
+
+
+def _check_usage(run: ast.FunctionDef) -> list[str]:
+    """Playwright의 오류 문구만으로는 고치기 어려운 실수를 고친 코드와 함께 알려 준다."""
+    sources = _variable_sources(run)
+    problems = []
+    for node in ast.walk(run):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        method, owner = node.func.attr, node.func.value
+
+        if method in SELECTOR_METHODS and isinstance(owner, ast.Name) and owner.id == "page":
+            if not node.args and not any(k.arg == "selector" for k in node.keywords):
+                problems.append(
+                    f"어느 요소인지 빠졌다: {ast.unparse(node)}. page가 아니라 요소를 먼저 찾아서 "
+                    f'부른다. 예: page.get_by_label("라벨 이름").{method}(...)'
+                )
+            elif node.args and "page" in _trace(node.args[0], sources)[0]:
+                target, *rest = node.args
+                fixed = ast.Call(ast.Attribute(target, method, ast.Load()), rest, node.keywords)
+                problems.append(_replace_message(node, fixed))
+        elif method in ASSERTION_METHODS:
+            fixed = _move_into_expect(node)
+            if fixed:
+                problems.append(_replace_message(node, fixed))
+    return problems
+
+
+def _replace_message(wrong: ast.Call, fixed: ast.Call) -> str:
+    return f"{ast.unparse(wrong)} 는 실행할 수 없다. {ast.unparse(fixed)} 로 바꾼다."
+
+
+def _move_into_expect(assertion: ast.Call) -> ast.Call | None:
+    """expect(A).get_by_test_id("b").to_have_text("c")를 expect(A.get_by_test_id("b"))로 옮긴다."""
+    chain = []
+    node = assertion.func.value
+    while isinstance(node, (ast.Call, ast.Attribute)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            break
+        chain.append(node)
+        node = node.func if isinstance(node, ast.Call) else node.value
+    is_expect = isinstance(node, ast.Call) and node.func.id == "expect" and node.args
+    if not chain or not is_expect:
+        return None
+
+    inner = node.args[0]
+    for link in reversed(chain):
+        if isinstance(link, ast.Attribute):
+            inner = ast.Attribute(inner, link.attr, ast.Load())
+        else:
+            inner = ast.Call(inner, link.args, link.keywords)
+    expect_call = ast.Call(node.func, [inner, *node.args[1:]], node.keywords)
+    function = ast.Attribute(expect_call, assertion.func.attr, ast.Load())
+    return ast.Call(function, assertion.args, assertion.keywords)
 
 
 def _is_called_with_base_url(run: ast.FunctionDef, attribute: ast.Attribute) -> bool:
