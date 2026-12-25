@@ -140,3 +140,41 @@ def test_handwritten_code_passes(testset):
 def test_dropped_values(old, new, dropped):
     tc = replace(TC, steps=("회의실 '노을'을 '08:00'부터 고른다.", "참석 인원을 7명으로 입력한다."))
     assert dropped_values(old, new, tc) == dropped
+
+
+@pytest.mark.parametrize(
+    ("line", "hint"),
+    [
+        (
+            'page.select_option(page.get_by_label("회의실"), label="노을")',
+            "page.get_by_label('회의실').select_option(label='노을') 로 바꾼다",
+        ),
+        (
+            'room = page.get_by_label("회의실"); page.select_option(room, label="노을")',
+            "room.select_option(label='노을') 로 바꾼다",
+        ),
+        ('page.select_option(label="노을")', "어느 요소인지 빠졌다"),
+        ('page.fill(page.get_by_label("인원"), "4")', "page.get_by_label('인원').fill('4') 로 바꾼다"),
+        (
+            'expect(page.get_by_test_id("row").filter(has_text="a")).get_by_test_id("b").first'
+            '.to_have_text("c")',
+            "expect(page.get_by_test_id('row').filter(has_text='a').get_by_test_id('b').first)"
+            ".to_have_text('c') 로 바꾼다",
+        ),
+    ],
+)
+def test_wrong_playwright_usage_is_rejected_with_a_fix(line, hint):
+    assert any(hint in problem for problem in check_code(code(line, GOOD), TC))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'page.get_by_label("회의실").select_option(label="노을")',
+        'page.select_option("#room", label="노을")',
+        'page.fill("#people", "4")',
+        'expect(page.locator("a").first).not_to_be_visible()',
+    ],
+)
+def test_correct_playwright_usage_is_accepted(line):
+    assert check_code(code(line, GOOD), TC) == []

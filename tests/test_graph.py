@@ -95,7 +95,7 @@ def rewritable(line):
     )
 
 
-BROKEN = rewritable('page.select_option(label="08:00")')
+BROKEN = rewritable('page.get_by_label("없는 칸").select_option(label="08:00")')
 FIXED = rewritable('page.get_by_label("시작").select_option(label="08:00")')
 
 
