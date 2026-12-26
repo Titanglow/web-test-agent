@@ -1,12 +1,13 @@
 """생성된 코드를 실행하기 전에 AST로 검사한다.
 
-확인하는 것은 여섯 가지다.
+확인하는 것은 일곱 가지다.
 1. TC의 기대결과를 실제로 확인하는 assert가 있는가.
 2. 사전조건에 적힌 일을 코드에서 직접 하는가.
 3. 허용한 문법, 이름, 메서드만 쓰고 가짜 웹앱 주소에만 접속하는가.
 4. 실행하면 반드시 오류가 나는 Playwright 사용법이 없는가.
 5. 앱이 맞아도 통과할 수 없는 확인이 없는가.
 6. 기대결과에 순서가 있으면 순서를 확인하는가.
+7. 화면 안내에 있는 입력칸을 모두 채우고 버튼을 누르는가.
 """
 
 from __future__ import annotations
@@ -74,13 +75,19 @@ PRECONDITION_ACTIONS = {
 VALUE_PATTERN = re.compile(r"""'[^'\n]+'|"[^"\n]+"|(?<![\w:])\d+(?::\d+)?""")
 # 기대결과가 항목의 순서를 말하는 표현
 ORDER_PATTERN = re.compile(r"순서로|순서대로|순으로|오름차순|내림차순")
+# 화면 안내의 "라벨: "가", "나"" 와 "버튼: "다""
+GUIDE_LABELS = re.compile(r'라벨: ("[^"]+"(?:, "[^"]+")*)')
+GUIDE_BUTTON = re.compile(r'버튼: "([^"]+)"')
+FILL_METHODS = {"fill", "clear", "press_sequentially", "select_option", "check", "uncheck"}
+# TC가 일부러 칸을 비우라고 하는 표현
+BLANK_PATTERN = re.compile(r"비우|비워|비운|빈 ?칸|빈 ?값|공백|없이|(?:입력|선택)하지 않|고르지 않")
 URL_PATTERN = re.compile(r"://|^\s*//|^\s*(javascript|file|data|about|view-source):", re.IGNORECASE)
 
 
 def check_code(code: str, tc: TestCase, page_guide: str = "") -> list[str]:
     """문제 목록을 돌려준다. 비어 있으면 통과다.
 
-    page_guide를 주면 화면 안내에 없는 test id도 찾는다.
+    page_guide를 주면 화면 안내에 없는 test id와 채우지 않은 입력칸도 찾는다.
     """
     try:
         tree = ast.parse(code)
@@ -95,6 +102,7 @@ def check_code(code: str, tc: TestCase, page_guide: str = "") -> list[str]:
         *_check_safety(tree, run),
         *_check_usage(run),
         *_check_test_ids(run, page_guide),
+        *_check_unfilled(run, tc, page_guide),
         *_check_contradictions(run),
         *_check_precondition(run, tc),
         *_check_assertions(run, tc),
@@ -246,6 +254,57 @@ def _test_ids(run: ast.FunctionDef) -> list[str]:
         and isinstance(node.args[0], ast.Constant)
         and isinstance(node.args[0].value, str)
     ]
+
+
+def _check_unfilled(run: ast.FunctionDef, tc: TestCase, page_guide: str) -> list[str]:
+    """TC에 값이 없는 칸을 비워 두면 앱이 거부해, 확인하려던 것을 확인하지 못한다."""
+    forms = _forms(page_guide)
+    if not forms or BLANK_PATTERN.search("\n".join([tc.precondition, *tc.steps, tc.expected])):
+        return []
+
+    sources = _variable_sources(run)
+    labels = {label for groups in forms.values() for group in groups for label in group}
+    calls = sorted(
+        (
+            node
+            for node in ast.walk(run)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        ),
+        key=lambda node: (node.end_lineno, node.end_col_offset),
+    )
+    filled: set[str] = set()
+    problems = []
+    for call in calls:
+        texts = _trace(call.func.value, sources)[1]
+        if call.func.attr in FILL_METHODS:
+            matched = {
+                label for label in labels for text in texts if text and _squash(text) in _squash(label)
+            }
+            if not matched:
+                return []  # 라벨이 아닌 방법으로 찾아서 어느 칸인지 알 수 없다.
+            filled |= matched
+        elif call.func.attr == "click":
+            for button in forms.keys() & texts:
+                # 같은 이름의 버튼이 여러 화면에 있으면 덜 비어 있는 쪽으로 본다.
+                missing = min(([x for x in group if x not in filled] for group in forms[button]), key=len)
+                if missing:
+                    names = ", ".join(f'"{label}"' for label in missing)
+                    problems.append(
+                        f'"{button}" 버튼을 누르기 전에 채우지 않은 칸이 있다: {names}. '
+                        "테스트케이스에 값이 없으면 화면 안내와 요구사항에 맞는 정상 값으로 채운다."
+                    )
+    return problems
+
+
+def _forms(page_guide: str) -> dict[str, list[list[str]]]:
+    """버튼 이름 -> 그 버튼을 누르기 전에 채울 칸. 버튼이 여러 개 적힌 줄은 첫 버튼만 본다."""
+    forms: dict[str, list[list[str]]] = {}
+    for line in page_guide.splitlines():
+        labels = [name for group in GUIDE_LABELS.findall(line) for name in re.findall(r'"([^"]+)"', group)]
+        button = GUIDE_BUTTON.search(line)
+        if labels and button:
+            forms.setdefault(button.group(1), []).append(labels)
+    return forms
 
 
 def _check_contradictions(run: ast.FunctionDef) -> list[str]:
