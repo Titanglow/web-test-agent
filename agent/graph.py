@@ -38,8 +38,9 @@ def build_graph(
     generator: Generator,
     app_versions: Mapping[str, frozenset[Bug]],
     execute: Execute = execute_on_app,
+    page_guide: str = "",
 ):
-    """app_versions의 첫 번째는 기준이 되는 정상 버전이다.
+    """app_versions의 첫 번째는 기준이 되는 정상 버전이다. page_guide는 코드 검사에만 쓴다.
 
     코드를 다시 쓰게 하는 것은 정상 버전의 실행 오류뿐이다. FAIL이나 버그 버전의 오류를 돌려주면
     LLM이 앱의 결과에 맞춰 테스트를 고칠 수 있다.
@@ -70,7 +71,7 @@ def build_graph(
         return {"attempts": attempts, "code": code}
 
     def check(state: State) -> State:
-        problems = check_code(state["code"], state["testcase"])
+        problems = check_code(state["code"], state["testcase"], page_guide)
         if state["first_error"]:
             executed = state["executed_code"]
             if problems or dropped_values(executed, state["code"], state["testcase"]):

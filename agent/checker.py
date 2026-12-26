@@ -1,16 +1,19 @@
 """생성된 코드를 실행하기 전에 AST로 검사한다.
 
-확인하는 것은 네 가지다.
+확인하는 것은 여섯 가지다.
 1. TC의 기대결과를 실제로 확인하는 assert가 있는가.
 2. 사전조건에 적힌 일을 코드에서 직접 하는가.
 3. 허용한 문법, 이름, 메서드만 쓰고 가짜 웹앱 주소에만 접속하는가.
 4. 실행하면 반드시 오류가 나는 Playwright 사용법이 없는가.
+5. 앱이 맞아도 통과할 수 없는 확인이 없는가.
+6. 기대결과에 순서가 있으면 순서를 확인하는가.
 """
 
 from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
 
 from playwright.sync_api import LocatorAssertions, PageAssertions
 
@@ -69,11 +72,16 @@ PRECONDITION_ACTIONS = {
 }
 # TC에서 따옴표로 묶은 값, 시각, 숫자
 VALUE_PATTERN = re.compile(r"""'[^'\n]+'|"[^"\n]+"|(?<![\w:])\d+(?::\d+)?""")
+# 기대결과가 항목의 순서를 말하는 표현
+ORDER_PATTERN = re.compile(r"순서로|순서대로|순으로|오름차순|내림차순")
 URL_PATTERN = re.compile(r"://|^\s*//|^\s*(javascript|file|data|about|view-source):", re.IGNORECASE)
 
 
-def check_code(code: str, tc: TestCase) -> list[str]:
-    """문제 목록을 돌려준다. 비어 있으면 통과다."""
+def check_code(code: str, tc: TestCase, page_guide: str = "") -> list[str]:
+    """문제 목록을 돌려준다. 비어 있으면 통과다.
+
+    page_guide를 주면 화면 안내에 없는 test id도 찾는다.
+    """
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError) as error:
@@ -86,8 +94,11 @@ def check_code(code: str, tc: TestCase) -> list[str]:
     problems = [
         *_check_safety(tree, run),
         *_check_usage(run),
+        *_check_test_ids(run, page_guide),
+        *_check_contradictions(run),
         *_check_precondition(run, tc),
         *_check_assertions(run, tc),
+        *_check_order(run, tc),
     ]
     return list(dict.fromkeys(problems))
 
@@ -192,6 +203,9 @@ def _check_usage(run: ast.FunctionDef) -> list[str]:
             continue
         method, owner = node.func.attr, node.func.value
 
+        if method in ("first", "last"):
+            problems.append(_replace_message(node, node.func))
+            continue
         if method in SELECTOR_METHODS and isinstance(owner, ast.Name) and owner.id == "page":
             if not node.args and not any(k.arg == "selector" for k in node.keywords):
                 problems.append(
@@ -209,7 +223,85 @@ def _check_usage(run: ast.FunctionDef) -> list[str]:
     return problems
 
 
-def _replace_message(wrong: ast.Call, fixed: ast.Call) -> str:
+def _check_test_ids(run: ast.FunctionDef, page_guide: str) -> list[str]:
+    known = re.findall(r'data-testid="([^"]+)"', page_guide)
+    if not known:
+        return []
+    return [
+        f'화면 안내에 없는 test id: "{test_id}". 화면 안내에 있는 것은 {", ".join(known)}이다. '
+        "입력칸은 get_by_label, 버튼과 링크는 get_by_role로 찾는다."
+        for test_id in _test_ids(run)
+        if test_id not in known
+    ]
+
+
+def _test_ids(run: ast.FunctionDef) -> list[str]:
+    return [
+        node.args[0].value
+        for node in ast.walk(run)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get_by_test_id"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    ]
+
+
+def _check_contradictions(run: ast.FunctionDef) -> list[str]:
+    """filter(has_text="공책")로 찾은 요소의 글자가 정확히 "9개"일 수는 없다."""
+    sources = _variable_sources(run)
+    problems = []
+    for node in ast.walk(run):
+        if not (_is_expect_call(node) and node.func.attr == "to_have_text" and node.args):
+            continue
+        target = node.func.value.args[0] if node.func.value.args else None
+        wanted, filtered = _text(node.args[0]), _filter_text(target, sources)
+        if wanted is None or filtered is None or _squash(filtered) in _squash(wanted):
+            continue
+        problems.append(
+            f'{ast.unparse(node)} 는 통과할 수 없다. "{filtered}" 글자가 들어 있는 요소의 전체 글자가 '
+            f'"{wanted}"일 수는 없다. 줄을 먼저 찾고 그 안에서 칸을 찾는다. '
+            f'예: page.get_by_test_id("줄 id").filter(has_text="{filtered}").get_by_test_id("칸 id")'
+        )
+    return problems
+
+
+def _filter_text(locator: ast.expr | None, sources: dict[str, list[ast.expr]]) -> str | None:
+    """마지막으로 찾은 요소에 걸린 has_text. 그 뒤에 다시 안쪽 요소를 찾았으면 None이다."""
+    seen = set()
+    while locator is not None:
+        if isinstance(locator, ast.Name):
+            values = sources.get(locator.id, [])
+            if len(values) != 1 or locator.id in seen:
+                return None
+            seen.add(locator.id)
+            locator = values[0]
+        elif isinstance(locator, ast.Attribute) and locator.attr in ("first", "last"):
+            locator = locator.value
+        elif isinstance(locator, ast.Call) and isinstance(locator.func, ast.Attribute):
+            if locator.func.attr == "filter":
+                texts = [_text(k.value) for k in locator.keywords if k.arg == "has_text"]
+                if texts:
+                    return texts[0]
+            elif locator.func.attr != "nth":
+                return None
+            locator = locator.func.value
+        else:
+            return None
+    return None
+
+
+def _text(node: ast.expr) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _squash(text: str) -> str:
+    # has_text는 대소문자를 가리지 않고, 두 메서드 모두 이어진 공백을 하나로 본다.
+    return " ".join(text.split()).casefold()
+
+
+def _replace_message(wrong: ast.Call, fixed: ast.expr) -> str:
     return f"{ast.unparse(wrong)} 는 실행할 수 없다. {ast.unparse(fixed)} 로 바꾼다."
 
 
@@ -296,6 +388,47 @@ def _check_assertions(run: ast.FunctionDef, tc: TestCase) -> list[str]:
     ]
 
 
+def _check_order(run: ast.FunctionDef, tc: TestCase) -> list[str]:
+    """항목이 보이는지만 확인하면 순서가 틀려도 통과한다."""
+    items = re.findall(r"'[^'\\n]+'|\"[^\"\\n]+\"", tc.expected)
+    if len(items) < 2 or not ORDER_PATTERN.search(tc.expected):
+        return []
+
+    sources = _variable_sources(run)
+    positions = set()
+    for expression in _assertions(run.body, sources):
+        # expect(목록).to_have_text([...]) 또는 assert 목록 == [...]
+        compared = expression.args[:1] if _is_expect_call(expression) else [expression]
+        if any(_has_list(node, sources) for node in compared):
+            return []
+        for node in _reachable(expression, sources):
+            if isinstance(node, ast.Attribute) and node.attr in ("first", "last"):
+                positions.add(node.attr)
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr != "nth" or not node.args:
+                    continue
+                if not isinstance(node.args[0], ast.Constant):
+                    return []  # 반복문에서 자리를 바꿔 가며 확인한다.
+                positions.add("first" if node.args[0].value == 0 else node.args[0].value)
+    if len(positions) > 1:
+        return []
+    return [
+        "기대결과에 순서가 있는데 순서를 확인하지 않는다. to_be_visible은 순서가 틀려도 통과한다. "
+        '목록 전체를 한 번에 비교한다. 예: expect(page.get_by_test_id("이름 칸 id"))'
+        '.to_have_text(["첫째", "둘째", "셋째"])'
+    ]
+
+
+def _has_list(expression: ast.expr, sources: dict[str, list[ast.expr]]) -> bool:
+    # 반복문에서 목록의 글자를 하나씩 꺼내 쓴 것은 목록을 비교한 것이 아니다.
+    if isinstance(expression, ast.Name) and len(sources.get(expression.id, [])) == 1:
+        expression = sources[expression.id][0]
+        return isinstance(expression, ast.List) and len(expression.elts) > 1
+    if isinstance(expression, ast.Compare):
+        return any(_has_list(node, sources) for node in (expression.left, *expression.comparators))
+    return isinstance(expression, ast.List) and len(expression.elts) > 1
+
+
 def _variable_sources(run: ast.FunctionDef) -> dict[str, list[ast.expr]]:
     """변수 이름 -> 그 변수에 값을 준 식."""
     sources: dict[str, list[ast.expr]] = {}
@@ -319,15 +452,24 @@ def _trace(expression: ast.expr, sources: dict[str, list[ast.expr]]) -> tuple[se
     """식이 변수를 거쳐 닿는 이름과 문자열을 모은다."""
     names: set[str] = set()
     texts: set[str] = set()
+    for node in _reachable(expression, sources):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            texts.add(node.value)
+        elif isinstance(node, ast.Name):
+            names.add(node.id)
+    return names, texts
+
+
+def _reachable(expression: ast.expr, sources: dict[str, list[ast.expr]]) -> Iterator[ast.AST]:
+    """식과, 식에 쓴 변수에 값을 준 식을 모두 돈다."""
+    seen: set[str] = set()
     pending = [expression]
     while pending:
         for node in ast.walk(pending.pop()):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                texts.add(node.value)
-            elif isinstance(node, ast.Name) and node.id not in names:
-                names.add(node.id)
+            yield node
+            if isinstance(node, ast.Name) and node.id not in seen:
+                seen.add(node.id)
                 pending.extend(sources.get(node.id, []))
-    return names, texts
 
 
 def _assertions(body: list[ast.stmt], sources: dict[str, list[ast.expr]]) -> list[ast.expr]:
