@@ -249,3 +249,61 @@ def test_order_that_is_not_checked_is_rejected(lines):
 def test_order_word_without_items_is_not_checked():
     tc = replace(TC, expected='"대출 중"인 도서가 제목순으로 표시된다.')
     assert check_code(code(GOOD), tc) == []
+
+
+FORM = """- 입력칸 라벨: "아이디", "비밀번호". 버튼: "로그인"
+- 입력칸 라벨: "받는 사람", "무게(kg)". 선택 상자(select) 라벨: "지역". 버튼: "접수하기", "취소하기"
+- 입력칸 라벨: "메모"를 적는다."""
+NAME = 'page.get_by_label("받는 사람").fill("김하늘")'
+WEIGHT = 'page.get_by_label("무게").fill("5")'
+REGION = 'page.get_by_label("지역").select_option(label="제주")'
+SEND = 'page.get_by_role("button", name="접수하기").click()'
+
+
+@pytest.mark.parametrize(
+    ("lines", "missing"),
+    [
+        ([WEIGHT, REGION, SEND], '"받는 사람".'),
+        ([WEIGHT, SEND], '"받는 사람", "지역".'),
+        ([SEND, NAME, WEIGHT, REGION], '"받는 사람", "무게(kg)", "지역".'),
+        ([WEIGHT, REGION, 'send = page.get_by_role("button", name="접수하기")', "send.click()"], '"받는 사람".'),
+    ],
+)
+def test_unfilled_field_is_rejected(lines, missing):
+    [problem] = check_code(code(*lines, GOOD), TC, FORM)
+    assert problem.startswith('"접수하기" 버튼을 누르기 전에') and f"있다: {missing}" in problem
+    assert check_code(code(*lines, GOOD), TC) == []  # 안내가 없으면 알 수 없다.
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [NAME, WEIGHT, REGION, SEND],
+        ['page.get_by_label("받는 사람").fill("")', WEIGHT, REGION, SEND],
+        ['page.get_by_role("textbox", name="받는 사람").fill("김하늘")', WEIGHT, REGION, SEND],
+        [
+            'for label, value in [("받는 사람", "김하늘"), ("무게(kg)", "5")]:',
+            "    page.get_by_label(label).fill(value)",
+            REGION,
+            SEND,
+        ],
+        [NAME, WEIGHT, REGION, SEND, WEIGHT, SEND],
+        ['page.locator("input").first.fill("김하늘")', WEIGHT, REGION, SEND],  # 어느 칸인지 알 수 없다.
+        ['page.get_by_role("button", name="취소하기").click()'],  # 줄의 첫 버튼만 본다.
+        ['page.get_by_role("link", name="택배 접수").click()'],
+    ],
+)
+def test_filled_or_unknown_fields_are_accepted(lines):
+    assert check_code(code(*lines, GOOD), TC, FORM) == []
+
+
+@pytest.mark.parametrize("step", ["받는 사람을 비워 둔다.", "받는 사람을 입력하지 않는다.", "받는 사람 없이 접수한다."])
+def test_field_left_blank_on_purpose_is_accepted(step):
+    assert check_code(code(WEIGHT, REGION, SEND, GOOD), replace(TC, steps=(step,)), FORM) == []
+
+
+def test_same_button_on_two_pages_needs_only_one_form():
+    guide = '- 입력칸 라벨: "이름". 버튼: "검색"\n- 입력칸 라벨: "번호". 버튼: "검색"'
+    search = 'page.get_by_role("button", name="검색").click()'
+    assert check_code(code('page.get_by_label("번호").fill("1")', search, GOOD), TC, guide) == []
+    assert check_code(code(search, GOOD), TC, guide) != []
