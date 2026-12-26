@@ -14,7 +14,7 @@
 **한 일**
 
 - README와 이 기록을 처음부터 다시 읽고 고쳤다. 코드는 바꾸지 않았다.
-- 최종발표(pptx)와 최종보고서(docx)를 `docs/final/`에 넣었다. 수치는 README와 이 기록에 있는 값만 썼다.
+- 최종발표(pptx)와 최종보고서(docx)를 `docs/final/`에 넣었다. 수치는 README와 이 기록에 있는 값만 썼다. ([PR 18](https://github.com/Titanglow/web-test-agent/pull/18))
 
 **문제와 해결**
 
