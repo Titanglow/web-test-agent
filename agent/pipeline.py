@@ -43,12 +43,15 @@ def load_answer_key(testset: str = "library") -> dict[str, str]:
     return {row["bug"]: row["caught_by"] for row in _load_yaml(f"{testset}_answer_key.yaml")}
 
 
+def load_page_guide() -> str:
+    return (TESTCASE_DIR / "page_guide.md").read_text(encoding="utf-8")
+
+
 def make_generator(provider: str, model: str, ollama_url: str) -> Generator:
     if provider == "mock":
         return MockGenerator()
     if provider == "ollama":
-        page_guide = (TESTCASE_DIR / "page_guide.md").read_text(encoding="utf-8")
-        return OllamaGenerator(model, ollama_url, page_guide)
+        return OllamaGenerator(model, ollama_url, load_page_guide())
     raise ValueError(f"모르는 실행 모드입니다: {provider}")
 
 
@@ -62,7 +65,8 @@ def run_testcases(
     """TC를 차례로 실행하고 리포트를 저장한 폴더를 돌려준다."""
     created_at = datetime.now()
     started = time.monotonic()
-    graph = build_graph(generator, {NORMAL: frozenset(), BUGGY: ALL_BUGS})
+    versions = {NORMAL: frozenset(), BUGGY: ALL_BUGS}
+    graph = build_graph(generator, versions, page_guide=load_page_guide())
     results = []
     for raw in testcases:
         result = graph.invoke({"raw": raw})["result"]

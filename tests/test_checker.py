@@ -161,6 +161,7 @@ def test_dropped_values(old, new, dropped):
             "expect(page.get_by_test_id('row').filter(has_text='a').get_by_test_id('b').first)"
             ".to_have_text('c') 로 바꾼다",
         ),
+        ('expect(page.locator("a").first()).to_be_visible()', "page.locator('a').first 로 바꾼다"),
     ],
 )
 def test_wrong_playwright_usage_is_rejected_with_a_fix(line, hint):
@@ -178,3 +179,73 @@ def test_wrong_playwright_usage_is_rejected_with_a_fix(line, hint):
 )
 def test_correct_playwright_usage_is_accepted(line):
     assert check_code(code(line, GOOD), TC) == []
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ['expect(page.get_by_test_id("stock").filter(has_text="공책")).to_have_text("9개")'],
+        ['cell = page.get_by_test_id("stock").filter(has_text="공책")', 'expect(cell.first).to_have_text("9개")'],
+    ],
+)
+def test_check_that_can_never_pass_is_rejected(lines):
+    [problem] = check_code(code(*lines, GOOD), TC)
+    assert "통과할 수 없다" in problem
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'expect(page.get_by_test_id("row").filter(has_text="공책").get_by_test_id("stock")).to_have_text("9개")',
+        'expect(page.get_by_test_id("row").filter(has_text="공책")).to_have_text("공책 9개")',
+        'expect(page.get_by_test_id("row").filter(has_text="Note")).to_have_text("note")',
+        'expect(page.get_by_test_id("row").filter(has_text="공책")).to_contain_text("9개")',
+    ],
+)
+def test_check_that_can_pass_is_accepted(line):
+    assert check_code(code(line, GOOD), TC) == []
+
+
+def test_test_id_missing_from_the_page_guide_is_rejected():
+    guide = '- 줄 안에 상태(data-testid="book-status")와 수량(data-testid="cart-quantity")이 있다.'
+    wrong = code('expect(page.get_by_test_id("cart_quantity")).to_have_text("1개")', GOOD)
+    [problem] = check_code(wrong, TC, guide)
+    assert '"cart_quantity"' in problem and "cart-quantity" in problem
+    assert check_code(wrong, TC) == []  # 안내가 없으면 알 수 없다.
+    assert check_code(code(GOOD), TC, guide) == []
+
+
+ORDERED = replace(TC, expected="'볼펜'(1,500원), '공책'(3,000원) 순서로 표시된다.")
+ROWS = 'page.get_by_test_id("row")'
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [f'expect({ROWS}).to_have_text(["볼펜", "공책"])'],
+        ['names = ["볼펜", "공책"]', f"expect({ROWS}).to_have_text(names)"],
+        [f'assert {ROWS}.all_inner_texts() == ["볼펜", "공책"]'],
+        [f'expect({ROWS}.first).to_contain_text("볼펜")', f'expect({ROWS}.nth(1)).to_contain_text("공책")'],
+        ['for i, name in enumerate(["볼펜", "공책"]):', f"    expect({ROWS}.nth(i)).to_contain_text(name)"],
+    ],
+)
+def test_order_is_checked(lines):
+    assert check_code(code(*lines), ORDERED) == []
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [f'expect({ROWS}.filter(has_text="{name}")).to_be_visible()' for name in ("볼펜", "공책")],
+        ['for name in ["볼펜", "공책"]:', f"    expect({ROWS}.filter(has_text=name)).to_be_visible()"],
+        [f'expect({ROWS}.first).to_contain_text("볼펜")', f'expect({ROWS}.nth(0)).to_be_visible()'],
+    ],
+)
+def test_order_that_is_not_checked_is_rejected(lines):
+    [problem] = check_code(code(*lines), ORDERED)
+    assert "순서를 확인하지 않는다" in problem
+
+
+def test_order_word_without_items_is_not_checked():
+    tc = replace(TC, expected='"대출 중"인 도서가 제목순으로 표시된다.')
+    assert check_code(code(GOOD), tc) == []
